@@ -1,6 +1,5 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI } from "@google/genai";
 import path from "path";
 import fs from "fs";
 import { execSync } from "child_process";
@@ -27,14 +26,6 @@ app.get("/favicon.ico", (_req, res) => {
     return res.sendFile(jpgPath);
   }
   return res.status(204).end();
-});
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build"
-    }
-  }
 });
 function listarArquivosRecursivo(dir, base = "") {
   let results = [];
@@ -80,6 +71,7 @@ app.get("/api/exportar/projeto-files", (_req, res) => {
     let arquivos = [];
     const arquivosRaiz = [
       "package.json",
+      "package-lock.json",
       "index.html",
       "vite.config.ts",
       "server.ts",
@@ -143,7 +135,7 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in files:
             full = os.path.join(root, f)
             z.write(full, full)
-    for f in ['package.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
+    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
         if os.path.exists(f):
             z.write(f, f)"`
     );
@@ -153,90 +145,180 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
     res.status(500).send("Erro ao compactar c\xF3digo-fonte.");
   }
 });
-app.post("/api/formatar-descricao", async (req, res) => {
-  try {
-    const { texto, produto, marca } = req.body;
-    const textoBruto = typeof texto === "string" ? texto.trim() : "";
-    const nomeProduto = typeof produto === "string" ? produto.trim() : "";
-    const nomeMarca = typeof marca === "string" ? marca.trim() : "";
-    if (!textoBruto && !nomeProduto) {
-      return res.status(400).json({
-        erro: "Informe o texto da descri\xE7\xE3o ou o nome do produto para estruturar."
-      });
-    }
-    const prompt = `Voc\xEA \xE9 um especialista em licita\xE7\xF5es p\xFAblicas brasileiras (Lei 14.133/2021) e elabora\xE7\xE3o de propostas comerciais e cat\xE1logos t\xE9cnicos para \xF3rg\xE3os p\xFAblicos.
-
-Sua miss\xE3o \xE9 formatar, organizar e enriquecer a descri\xE7\xE3o t\xE9cnica de um item de licita\xE7\xE3o para constar no Cat\xE1logo T\xE9cnico Ilustrativo da proposta oficial.
-
-DADOS FORNECIDOS:
-- Produto / Objeto: ${nomeProduto || "Item de Preg\xE3o / Licita\xE7\xE3o"}
-- Marca / Fabricante: ${nomeMarca || "Conforme especificado pelo fornecedor"}
-- Texto / Especifica\xE7\xF5es brutas coladas:
-"""
-${textoBruto || "Sem texto inicial. Gere as especifica\xE7\xF5es t\xE9cnicas recomendadas para o produto/marca informados."}
-"""
-
-REGRAS DE FORMATA\xC7\xC3O:
-1. Elimine todo tipo de ru\xEDdo de site de e-commerce (ex: "compre agora", pre\xE7os, "frete gr\xE1tis", avalia\xE7\xF5es, links ou propagandas).
-2. Estruture em t\xF3picos objetivos e profissionais com o marcador "\u2022 " (bullet point) no in\xEDcio de cada linha.
-3. Garanta que cada caracter\xEDstica principal esteja em uma LINHA SEPARADA com quebra de linha real (\\n).
-   Exemplo de padr\xE3o visual:
-   \u2022 Processador / Motor: ...
-   \u2022 Capacidade / Mem\xF3ria / Pot\xEAncia: ...
-   \u2022 Dimens\xF5es / Peso / Material: ...
-   \u2022 Conex\xF5es / Portas / Acess\xF3rios inclusos: ...
-   \u2022 Normas T\xE9cnicas / Certifica\xE7\xF5es: ...
-   \u2022 Condi\xE7\xF5es de Garantia: ...
-4. Mantenha os dados t\xE9cnicos e especifica\xE7\xF5es fi\xE9is ao texto original, sem inventar dados conflitantes.
-5. Escreva em portugu\xEAs formal, claro e t\xE9cnico, pronto para aprova\xE7\xE3o de pregoeiros e fiscais de contrato.
-6. Retorne ESTRITAMENTE o texto t\xE9cnico formatado com as quebras de linha e marcadores "\u2022 ", sem introdu\xE7\xF5es como "Aqui est\xE1", sem sauda\xE7\xF5es e sem cercaduras markdown (\`\`\`).`;
-    let response;
-    const modelosParaTentar = ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
-    let ultimoErro = null;
-    for (const model of modelosParaTentar) {
-      try {
-        response = await ai.models.generateContent({
-          model,
-          contents: prompt
-        });
-        if (response && response.text) break;
-      } catch (e) {
-        console.warn(`Tentativa com modelo ${model} falhou:`, e?.message);
-        ultimoErro = e;
-      }
-    }
-    if (!response || !response.text) {
-      throw ultimoErro || new Error("N\xE3o foi poss\xEDvel obter resposta dos modelos Gemini.");
-    }
-    const descricaoFormatada = response.text.trim();
-    return res.json({
-      sucesso: true,
-      descricaoFormatada
-    });
-  } catch (error) {
-    console.error("Erro ao chamar Gemini API:", error);
-    return res.status(500).json({
-      erro: error?.message || "N\xE3o foi poss\xEDvel estruturar a descri\xE7\xE3o com o Gemini no momento. Verifique a chave de API."
-    });
-  }
-});
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
 });
+const NOTICIAS_FEEDS_ALLOWLIST = [
+  { fonte: "G1", url: "https://g1.globo.com/rss/g1/economia/" },
+  { fonte: "G1", url: "https://g1.globo.com/rss/g1/politica/" },
+  { fonte: "Ag\xEAncia Brasil", url: "https://agenciabrasil.ebc.com.br/rss/economia/feed.xml" },
+  { fonte: "Ag\xEAncia Brasil", url: "https://agenciabrasil.ebc.com.br/rss/politica/feed.xml" },
+  { fonte: "ConJur", url: "https://www.conjur.com.br/feed/" }
+];
+const NOTICIAS_CACHE_TTL_MS = 5 * 60 * 1e3;
+let noticiasCache = null;
+function decodificarTextoRss(raw) {
+  if (!raw) return "";
+  const semCdata = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, "$1");
+  const semTags = semCdata.replace(/<[^>]+>/g, " ");
+  return semTags.replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&nbsp;/gi, " ").replace(/&ndash;/gi, "\u2013").replace(/&mdash;/gi, "\u2014").replace(/&#(\d+);/g, (_m, code) => {
+    const n = Number(code);
+    return Number.isInteger(n) && n > 0 && n <= 1114111 ? String.fromCodePoint(n) : "";
+  }).replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+    const n = parseInt(hex, 16);
+    return Number.isInteger(n) && n > 0 && n <= 1114111 ? String.fromCodePoint(n) : "";
+  }).replace(/\s+/g, " ").trim();
+}
+function extrairTagRss(bloco, tag) {
+  const regex = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i");
+  const match = bloco.match(regex);
+  return match ? match[1].trim() : "";
+}
+function validarUrlNoticia(rawUrl) {
+  const limpa = decodificarTextoRss(rawUrl);
+  if (!limpa) return null;
+  try {
+    const parsed = new URL(limpa);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+const REGEX_IMPACTO_LICITACAO_DIRETO = /licita[cç][aãõo]|preg[aã]o|compras?\s+p[uú]blic|pncp|14\.?133|dispensa\s+eletr[oô]nica|inexigibilidade|registro\s+de\s+pre[cç]os|contrato(?:s)?\s+p[uú]blic|contrata[cç][aã]o\s+p[uú]blic|empenho|precat[oó]rio|\btcu\b|tribunal\s+de\s+contas|\bcgu\b|controladoria-geral|emenda(?:s)?\s+parlamentar|obra(?:s)?\s+p[uú]blic/i;
+const REGEX_IMPACTO_TRIBUTO_EMPRESA = /reforma\s+tribut[aá]ria|simples\s+nacional|microempresa|pequen[oa]s?\s+neg[oó]cio|pequen[oa]\s+empresa|\bmei\b|nota\s+fiscal|nf-?e|\bicms\b|\biss\b|\bibs\b|\bcbs\b|al[ií]quota|imposto(?:s)?|tribut[oáa]|desonera[cç][aã]o|or[cç]amento\s+p[uú]blico|contas\s+do\s+governo|contas\s+p[uú]blic|arcabou[cç]o\s+fiscal|ajuste\s+fiscal|super[aá]vit|d[eé]ficit|repasse|\bbndes\b|\bsebrae\b|subven[cç][aã]o/i;
+const REGEX_IMPACTO_CUSTOS_MERCADO = /\bd[oó]lar\b|c[aâ]mbio|\bselic\b|taxa\s+de\s+juros|copom|infla[cç][aã]o|\bipca\b|igp-m|\bdiesel\b|\bfrete\b|transporte\s+de\s+carga|log[ií]stica|tarifa\s+de\s+importa[cç][aã]o/i;
+const REGEX_RUIDO_FORA_ESCOPO = /^v[ií]deos?:|concurso|vagas|como\s+se\s+inscrever|sal[aá]rio\s+de\s+at[eé]|bbb|novela|futebol|campeonato|chuva|temporal|alagamento|queimada|homic[ií]dio|corpo\s+de|acidente|\buti\b|nudes|gafe|morto-vivo|dem[eê]ncia|iraniana|malvinas|macron|milei|espanha|olimp[ií]ada|pipoca|caf[eé]\s+raro|jap[aã]o|openai|apple|carne\s+dopada|jogos\s+e\s+apostas|atropelamento\s+de\s+animais/i;
+function parsearEFiltrarRssLicitacoes(xml, fonte) {
+  const itens = [];
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRegex.exec(xml)) !== null) {
+    const bloco = match[1];
+    const titulo = decodificarTextoRss(extrairTagRss(bloco, "title"));
+    const subtitulo = decodificarTextoRss(extrairTagRss(bloco, "atom:subtitle"));
+    const linkValidado = validarUrlNoticia(extrairTagRss(bloco, "link"));
+    const pubDate = decodificarTextoRss(extrairTagRss(bloco, "pubDate"));
+    if (!titulo || !linkValidado) continue;
+    const textoAnalise = `${titulo} ${subtitulo}`.trim();
+    if (REGEX_RUIDO_FORA_ESCOPO.test(textoAnalise)) continue;
+    let score = 0;
+    if (REGEX_IMPACTO_LICITACAO_DIRETO.test(textoAnalise)) score += 100;
+    if (REGEX_IMPACTO_TRIBUTO_EMPRESA.test(textoAnalise)) score += 70;
+    if (REGEX_IMPACTO_CUSTOS_MERCADO.test(textoAnalise)) score += 40;
+    if (REGEX_IMPACTO_LICITACAO_DIRETO.test(titulo) || /simples\s+nacional|\bmei\b|pequen[oa]s?\s+neg[oó]cio|reforma\s+tribut|\bd[oó]lar\b|\bselic\b|\bdiesel\b|contas\s+do\s+governo/i.test(
+      titulo
+    )) {
+      score += 25;
+    }
+    if (score >= 40) {
+      itens.push({
+        id: `${fonte.toLowerCase().replace(/\s+/g, "_")}_${itens.length}_${Buffer.from(linkValidado).toString("base64").slice(0, 12)}`,
+        titulo,
+        link: linkValidado,
+        fonte,
+        publicadoEm: pubDate || void 0,
+        score
+      });
+    }
+  }
+  return itens;
+}
+app.get("/api/noticias", async (_req, res) => {
+  try {
+    const agora = Date.now();
+    if (noticiasCache && agora - noticiasCache.timestamp < NOTICIAS_CACHE_TTL_MS && noticiasCache.itens.length > 0) {
+      return res.json({
+        sucesso: true,
+        fonte: "G1 & Economia P\xFAblica",
+        filtro: "licitacoes",
+        atualizadoEm: new Date(noticiasCache.timestamp).toISOString(),
+        itens: noticiasCache.itens
+      });
+    }
+    const resultados = await Promise.allSettled(
+      NOTICIAS_FEEDS_ALLOWLIST.map(async (feed) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5500);
+        try {
+          const resp = await fetch(feed.url, {
+            method: "GET",
+            signal: controller.signal,
+            headers: {
+              "User-Agent": "GWS-NewsTicker/1.0 (+https://g1.globo.com)",
+              "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+            }
+          });
+          if (!resp.ok) return [];
+          const xml = await resp.text();
+          return parsearEFiltrarRssLicitacoes(xml, feed.fonte);
+        } catch (err) {
+          console.warn(`[GWS Not\xEDcias] Falha ao consultar feed ${feed.url}:`, err?.message || err);
+          return [];
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      })
+    );
+    const todasPontuadas = [];
+    const titulosVistos = /* @__PURE__ */ new Set();
+    for (const r of resultados) {
+      if (r.status === "fulfilled") {
+        for (const item of r.value) {
+          const chave = item.titulo.toLowerCase().replace(/[^a-z0-9à-ú]/gi, "").slice(0, 55);
+          if (!titulosVistos.has(chave)) {
+            titulosVistos.add(chave);
+            todasPontuadas.push(item);
+          }
+        }
+      }
+    }
+    todasPontuadas.sort((a, b) => b.score - a.score);
+    const itensSelecionados = [];
+    const contagemPorAssunto = {};
+    for (const { score: _score, ...item } of todasPontuadas) {
+      const lower = item.titulo.toLowerCase();
+      const assunto = lower.includes("trabuco") ? "trabuco" : lower.includes("diesel") ? "diesel" : "geral";
+      if (assunto !== "geral") {
+        contagemPorAssunto[assunto] = (contagemPorAssunto[assunto] || 0) + 1;
+        if (contagemPorAssunto[assunto] > 2) continue;
+      }
+      itensSelecionados.push(item);
+      if (itensSelecionados.length >= 16) break;
+    }
+    if (itensSelecionados.length > 0) {
+      noticiasCache = { timestamp: agora, itens: itensSelecionados };
+      return res.json({
+        sucesso: true,
+        fonte: "G1 & Economia P\xFAblica",
+        filtro: "licitacoes",
+        atualizadoEm: new Date(agora).toISOString(),
+        itens: itensSelecionados
+      });
+    }
+    if (noticiasCache && noticiasCache.itens.length > 0) {
+      return res.json({
+        sucesso: true,
+        fonte: "G1 & Economia P\xFAblica",
+        filtro: "licitacoes",
+        atualizadoEm: new Date(noticiasCache.timestamp).toISOString(),
+        itens: noticiasCache.itens
+      });
+    }
+    return res.status(502).json({ sucesso: false, erro: "N\xE3o foi poss\xEDvel carregar as not\xEDcias no momento.", itens: [] });
+  } catch (err) {
+    console.error("[GWS Not\xEDcias] Erro interno:", err);
+    return res.status(500).json({ sucesso: false, erro: "Erro ao obter not\xEDcias.", itens: [] });
+  }
+});
 const DATA_DIR = path.resolve(process.cwd(), "data");
-const DB_FILE = path.join(DATA_DIR, "sistema_db.json");
+const BLL_DB_FILE = path.join(DATA_DIR, "bll_db.json");
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 let dbData = {
-  licitacoes: [],
-  itens: [],
-  licitacoesExcluidas: [2, 3, 6, 10, 11, 15, 19, 23, 24, 27],
-  itensExcluidos: [],
-  timbrado: null,
-  responsaveis: ["Gustavo", "Victor", "Junto"],
-  contatos: [],
-  cobrancas: [],
   bllConfig: {
     usuario: "",
     senha: "",
@@ -253,450 +335,32 @@ let dbData = {
   bllPregoes: [],
   updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 };
-if (fs.existsSync(DB_FILE)) {
+if (fs.existsSync(BLL_DB_FILE)) {
   try {
-    const raw = fs.readFileSync(DB_FILE, "utf8");
+    const raw = fs.readFileSync(BLL_DB_FILE, "utf8");
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
-      const excluidasBase = [2, 3, 6, 10, 11, 15, 19, 23, 24, 27];
-      const parsedExcluidas = Array.isArray(parsed.licitacoesExcluidas) ? parsed.licitacoesExcluidas.map(Number) : [];
-      const setExcluidas = /* @__PURE__ */ new Set([...excluidasBase, ...parsedExcluidas]);
-      const setItensExcluidos = new Set(Array.isArray(parsed.itensExcluidos) ? parsed.itensExcluidos.map(Number) : []);
       dbData = {
-        licitacoes: Array.isArray(parsed.licitacoes) ? parsed.licitacoes.map((l) => ({
-          ...l,
-          id: Number(l.id),
-          acompanhamento: Boolean(l.acompanhamento),
-          homologada: Boolean(l.homologada)
-        })).filter((l) => !setExcluidas.has(Number(l.id))) : [],
-        itens: Array.isArray(parsed.itens) ? parsed.itens.filter((i) => !setItensExcluidos.has(Number(i.id)) && !setExcluidas.has(Number(i.licitacao_id))) : [],
-        licitacoesExcluidas: Array.from(setExcluidas),
-        itensExcluidos: Array.from(setItensExcluidos),
-        timbrado: parsed.timbrado || null,
-        responsaveis: Array.isArray(parsed.responsaveis) && parsed.responsaveis.length > 0 ? parsed.responsaveis : ["Gustavo", "Victor", "Junto"],
-        seguranca: parsed.seguranca || void 0,
-        contatos: Array.isArray(parsed.contatos) ? parsed.contatos : [],
-        cobrancas: Array.isArray(parsed.cobrancas) ? parsed.cobrancas : [],
         bllConfig: parsed.bllConfig || dbData.bllConfig,
         bllMensagens: Array.isArray(parsed.bllMensagens) ? parsed.bllMensagens : [],
         bllPregoes: Array.isArray(parsed.bllPregoes) ? parsed.bllPregoes : [],
         updatedAt: parsed.updatedAt || (/* @__PURE__ */ new Date()).toISOString()
       };
-      console.log(`[GWS Sync] Banco carregado com sucesso: ${dbData.licitacoes.length} licita\xE7\xF5es, ${dbData.itens.length} itens.`);
     }
   } catch (err) {
-    console.warn("[GWS Sync] Aviso ao carregar sistema_db.json:", err);
+    console.warn("[GWS BLL] Aviso ao carregar bll_db.json:", err);
   }
 }
 function salvarDbNoDisco() {
   try {
     dbData.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    fs.writeFileSync(DB_FILE, JSON.stringify(dbData, null, 2), "utf8");
+    fs.writeFileSync(BLL_DB_FILE, JSON.stringify(dbData, null, 2), "utf8");
   } catch (err) {
-    console.error("[GWS Sync] Erro ao gravar sistema_db.json no disco:", err);
+    console.error("[GWS BLL] Erro ao gravar bll_db.json no disco:", err);
   }
 }
-const sseClients = /* @__PURE__ */ new Set();
-function broadcastSse(payload) {
-  const data = `data: ${JSON.stringify(payload)}
-
-`;
-  for (const client of sseClients) {
-    try {
-      client.write(data);
-    } catch {
-      sseClients.delete(client);
-    }
-  }
+function broadcastSse(_payload) {
 }
-setInterval(() => {
-  for (const client of sseClients) {
-    try {
-      client.write(": heartbeat\n\n");
-    } catch {
-      sseClients.delete(client);
-    }
-  }
-}, 15e3);
-app.get("/api/sync/stream", (req, res) => {
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Connection", "keep-alive");
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  if (typeof res.flushHeaders === "function") {
-    res.flushHeaders();
-  }
-  sseClients.add(res);
-  res.write(`data: ${JSON.stringify({
-    tipo: "full",
-    licitacoes: dbData.licitacoes,
-    itens: dbData.itens,
-    licitacoesExcluidas: dbData.licitacoesExcluidas,
-    itensExcluidos: dbData.itensExcluidos,
-    timbrado: dbData.timbrado,
-    responsaveis: dbData.responsaveis,
-    seguranca: dbData.seguranca,
-    contatos: dbData.contatos,
-    cobrancas: dbData.cobrancas
-  })}
-
-`);
-  req.on("close", () => {
-    sseClients.delete(res);
-  });
-});
-app.get("/api/sync/state", (_req, res) => {
-  res.json({
-    licitacoes: dbData.licitacoes,
-    itens: dbData.itens,
-    licitacoesExcluidas: dbData.licitacoesExcluidas,
-    itensExcluidos: dbData.itensExcluidos,
-    timbrado: dbData.timbrado,
-    responsaveis: dbData.responsaveis,
-    seguranca: dbData.seguranca,
-    contatos: dbData.contatos,
-    cobrancas: dbData.cobrancas,
-    updatedAt: dbData.updatedAt
-  });
-});
-app.post("/api/sync/merge", (req, res) => {
-  try {
-    const { licitacoes, itens, timbrado, responsaveis, seguranca } = req.body || {};
-    let alterado = false;
-    const setExcluidas = new Set(dbData.licitacoesExcluidas.map(Number));
-    const setItensExcluidos = new Set(dbData.itensExcluidos.map(Number));
-    if (Array.isArray(licitacoes) && licitacoes.length > 0) {
-      const mapaLics = new Map(dbData.licitacoes.map((l) => [Number(l.id), l]));
-      for (const lic of licitacoes) {
-        if (!lic || lic.id === void 0) continue;
-        const id = Number(lic.id);
-        if (setExcluidas.has(id)) {
-          continue;
-        }
-        const licLimpa = {
-          ...lic,
-          id,
-          acompanhamento: Boolean(lic.acompanhamento),
-          homologada: Boolean(lic.homologada)
-        };
-        if (!mapaLics.has(id)) {
-          mapaLics.set(id, licLimpa);
-          alterado = true;
-        } else {
-          const atual = mapaLics.get(id);
-          const novoAcomp = lic.acompanhamento !== void 0 ? Boolean(lic.acompanhamento) : Boolean(atual.acompanhamento);
-          const novoHomol = lic.homologada !== void 0 ? Boolean(lic.homologada) : Boolean(atual.homologada);
-          const mesclado = {
-            ...atual,
-            ...lic,
-            id,
-            acompanhamento: novoAcomp,
-            homologada: novoHomol,
-            avisoData: lic.avisoData !== void 0 ? lic.avisoData : atual.avisoData,
-            avisoHora: lic.avisoHora !== void 0 ? lic.avisoHora : atual.avisoHora,
-            avisoMensagem: lic.avisoMensagem !== void 0 ? lic.avisoMensagem : atual.avisoMensagem,
-            avisoConcluido: lic.avisoConcluido !== void 0 ? Boolean(lic.avisoConcluido) : Boolean(atual.avisoConcluido)
-          };
-          if (atual.acompanhamento !== mesclado.acompanhamento || atual.homologada !== mesclado.homologada || atual.responsavel !== mesclado.responsavel || atual.data_proposta !== mesclado.data_proposta || atual.avisoData !== mesclado.avisoData || atual.avisoHora !== mesclado.avisoHora || atual.avisoMensagem !== mesclado.avisoMensagem || atual.avisoConcluido !== mesclado.avisoConcluido) {
-            alterado = true;
-          }
-          mapaLics.set(id, mesclado);
-        }
-      }
-      dbData.licitacoes = Array.from(mapaLics.values()).filter((l) => !setExcluidas.has(Number(l.id))).sort((a, b) => Number(b.id) - Number(a.id));
-    }
-    if (Array.isArray(itens) && itens.length > 0) {
-      const mapaItens = new Map(dbData.itens.map((i) => [Number(i.id), i]));
-      for (const item of itens) {
-        if (!item || item.id === void 0) continue;
-        const id = Number(item.id);
-        if (setItensExcluidos.has(id) || setExcluidas.has(Number(item.licitacao_id))) {
-          continue;
-        }
-        if (!mapaItens.has(id)) {
-          mapaItens.set(id, item);
-          alterado = true;
-        } else {
-          const atual = mapaItens.get(id);
-          mapaItens.set(id, { ...atual, ...item });
-        }
-      }
-      dbData.itens = Array.from(mapaItens.values()).filter((i) => !setItensExcluidos.has(Number(i.id)) && !setExcluidas.has(Number(i.licitacao_id))).sort((a, b) => Number(a.num_item || 0) - Number(b.num_item || 0));
-    }
-    if (timbrado && typeof timbrado === "object" && !dbData.timbrado) {
-      dbData.timbrado = timbrado;
-      alterado = true;
-    }
-    if (Array.isArray(responsaveis) && responsaveis.length > 0) {
-      const unicos = Array.from(/* @__PURE__ */ new Set([...dbData.responsaveis, ...responsaveis]));
-      if (unicos.length !== dbData.responsaveis.length) {
-        dbData.responsaveis = unicos;
-        alterado = true;
-      }
-    }
-    if (seguranca && typeof seguranca === "object" && !dbData.seguranca) {
-      dbData.seguranca = seguranca;
-      alterado = true;
-    }
-    if (alterado) {
-      salvarDbNoDisco();
-      broadcastSse({
-        tipo: "full",
-        licitacoes: dbData.licitacoes,
-        itens: dbData.itens,
-        timbrado: dbData.timbrado,
-        responsaveis: dbData.responsaveis,
-        seguranca: dbData.seguranca
-      });
-    }
-    return res.json({ sucesso: true, ...dbData });
-  } catch (err) {
-    console.error("[GWS Sync] Erro no merge:", err);
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.post("/api/sync/licitacao", (req, res) => {
-  try {
-    const lic = req.body;
-    if (!lic || lic.id === void 0) {
-      return res.status(400).json({ erro: "Licita\xE7\xE3o inv\xE1lida." });
-    }
-    const id = Number(lic.id);
-    const index = dbData.licitacoes.findIndex((l) => Number(l.id) === id);
-    const itemAtualizado = {
-      ...index >= 0 ? dbData.licitacoes[index] : {},
-      ...lic,
-      id,
-      acompanhamento: Boolean(lic.acompanhamento),
-      homologada: Boolean(lic.homologada),
-      avisoData: lic.avisoData !== void 0 ? lic.avisoData : index >= 0 ? dbData.licitacoes[index]?.avisoData : void 0,
-      avisoHora: lic.avisoHora !== void 0 ? lic.avisoHora : index >= 0 ? dbData.licitacoes[index]?.avisoHora : void 0,
-      avisoMensagem: lic.avisoMensagem !== void 0 ? lic.avisoMensagem : index >= 0 ? dbData.licitacoes[index]?.avisoMensagem : void 0,
-      avisoConcluido: lic.avisoConcluido !== void 0 ? Boolean(lic.avisoConcluido) : index >= 0 ? Boolean(dbData.licitacoes[index]?.avisoConcluido) : false
-    };
-    if (index >= 0) {
-      dbData.licitacoes[index] = itemAtualizado;
-    } else {
-      dbData.licitacoes.unshift(itemAtualizado);
-    }
-    dbData.licitacoes.sort((a, b) => Number(b.id) - Number(a.id));
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "licitacoes",
-      licitacoes: dbData.licitacoes
-    });
-    return res.json({ sucesso: true, licitacoes: dbData.licitacoes });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.delete("/api/sync/licitacao/:id", (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!dbData.licitacoesExcluidas.includes(id)) {
-      dbData.licitacoesExcluidas.push(id);
-    }
-    const itensDestaLic = dbData.itens.filter((i) => Number(i.licitacao_id) === id);
-    for (const it of itensDestaLic) {
-      const itId = Number(it.id);
-      if (!dbData.itensExcluidos.includes(itId)) {
-        dbData.itensExcluidos.push(itId);
-      }
-    }
-    dbData.licitacoes = dbData.licitacoes.filter((l) => Number(l.id) !== id);
-    dbData.itens = dbData.itens.filter((i) => Number(i.licitacao_id) !== id);
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "full",
-      licitacoes: dbData.licitacoes,
-      itens: dbData.itens,
-      licitacoesExcluidas: dbData.licitacoesExcluidas,
-      itensExcluidos: dbData.itensExcluidos,
-      timbrado: dbData.timbrado,
-      responsaveis: dbData.responsaveis
-    });
-    return res.json({ sucesso: true });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.post("/api/sync/item", (req, res) => {
-  try {
-    const item = req.body;
-    if (!item || item.id === void 0) {
-      return res.status(400).json({ erro: "Item inv\xE1lido." });
-    }
-    const id = Number(item.id);
-    const index = dbData.itens.findIndex((i) => Number(i.id) === id);
-    if (index >= 0) {
-      dbData.itens[index] = { ...dbData.itens[index], ...item };
-    } else {
-      dbData.itens.push(item);
-    }
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "itens",
-      itens: dbData.itens
-    });
-    return res.json({ sucesso: true, itens: dbData.itens });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.post("/api/sync/itens-batch", (req, res) => {
-  try {
-    const { itens } = req.body;
-    if (!Array.isArray(itens)) {
-      return res.status(400).json({ erro: "Lista de itens inv\xE1lida." });
-    }
-    const mapaItens = new Map(dbData.itens.map((i) => [Number(i.id), i]));
-    for (const item of itens) {
-      if (!item || item.id === void 0) continue;
-      const id = Number(item.id);
-      mapaItens.set(id, { ...mapaItens.get(id) || {}, ...item });
-    }
-    dbData.itens = Array.from(mapaItens.values());
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "itens",
-      itens: dbData.itens
-    });
-    return res.json({ sucesso: true, totalItens: dbData.itens.length });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.delete("/api/sync/item/:id", (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!dbData.itensExcluidos.includes(id)) {
-      dbData.itensExcluidos.push(id);
-    }
-    dbData.itens = dbData.itens.filter((i) => Number(i.id) !== id);
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "itens",
-      itens: dbData.itens
-    });
-    return res.json({ sucesso: true });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.post("/api/sync/config/:tipo", (req, res) => {
-  try {
-    const tipo = req.params.tipo;
-    const dados = req.body;
-    if (tipo === "timbrado") {
-      dbData.timbrado = dados;
-    } else if (tipo === "responsaveis") {
-      if (Array.isArray(dados)) dbData.responsaveis = dados;
-      else if (Array.isArray(dados?.responsaveis)) dbData.responsaveis = dados.responsaveis;
-    } else if (tipo === "seguranca") {
-      dbData.seguranca = dados;
-    }
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo,
-      [tipo]: dados
-    });
-    return res.json({ sucesso: true });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.get("/api/contatos", (_req, res) => {
-  return res.json({ sucesso: true, contatos: dbData.contatos || [] });
-});
-app.post("/api/contatos", (req, res) => {
-  try {
-    const contato = req.body;
-    if (!contato || !contato.id) {
-      return res.status(400).json({ erro: "Contato inv\xE1lido." });
-    }
-    const id = String(contato.id);
-    if (!Array.isArray(dbData.contatos)) {
-      dbData.contatos = [];
-    }
-    const idx = dbData.contatos.findIndex((c) => String(c.id) === id);
-    if (idx >= 0) {
-      dbData.contatos[idx] = { ...dbData.contatos[idx], ...contato };
-    } else {
-      dbData.contatos.unshift(contato);
-    }
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "contatos",
-      contatos: dbData.contatos
-    });
-    return res.json({ sucesso: true, contato });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.delete("/api/contatos/:id", (req, res) => {
-  try {
-    const id = String(req.params.id);
-    if (!Array.isArray(dbData.contatos)) {
-      dbData.contatos = [];
-    }
-    dbData.contatos = dbData.contatos.filter((c) => String(c.id) !== id);
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "contatos",
-      contatos: dbData.contatos
-    });
-    return res.json({ sucesso: true });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.get("/api/cobrancas", (_req, res) => {
-  return res.json({ sucesso: true, cobrancas: dbData.cobrancas || [] });
-});
-app.post("/api/cobrancas", (req, res) => {
-  try {
-    const cobranca = req.body;
-    if (!cobranca || !cobranca.id) {
-      return res.status(400).json({ erro: "Cobran\xE7a inv\xE1lida." });
-    }
-    const id = String(cobranca.id);
-    if (!Array.isArray(dbData.cobrancas)) {
-      dbData.cobrancas = [];
-    }
-    const idx = dbData.cobrancas.findIndex((c) => String(c.id) === id);
-    if (idx >= 0) {
-      dbData.cobrancas[idx] = { ...dbData.cobrancas[idx], ...cobranca };
-    } else {
-      dbData.cobrancas.unshift(cobranca);
-    }
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "cobrancas",
-      cobrancas: dbData.cobrancas
-    });
-    return res.json({ sucesso: true, cobranca });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
-app.delete("/api/cobrancas/:id", (req, res) => {
-  try {
-    const id = String(req.params.id);
-    if (!Array.isArray(dbData.cobrancas)) {
-      dbData.cobrancas = [];
-    }
-    dbData.cobrancas = dbData.cobrancas.filter((c) => String(c.id) !== id);
-    salvarDbNoDisco();
-    broadcastSse({
-      tipo: "cobrancas",
-      cobrancas: dbData.cobrancas
-    });
-    return res.json({ sucesso: true });
-  } catch (err) {
-    return res.status(500).json({ erro: err?.message });
-  }
-});
 function sanitizarBllConfig(config) {
   if (!config) return null;
   const { senha, cookieSessao, ...resto } = config;

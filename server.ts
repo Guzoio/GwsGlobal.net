@@ -87,6 +87,7 @@ app.get('/api/exportar/projeto-files', (_req, res) => {
     // Arquivos da raiz
     const arquivosRaiz = [
       'package.json',
+      'package-lock.json',
       'index.html',
       'vite.config.ts',
       'server.ts',
@@ -162,7 +163,7 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in files:
             full = os.path.join(root, f)
             z.write(full, full)
-    for f in ['package.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
+    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
         if os.path.exists(f):
             z.write(f, f)"`
     );
