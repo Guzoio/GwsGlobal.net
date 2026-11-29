@@ -2,7 +2,8 @@ export type ModalidadeLic =
   | 'Pregão Eletrônico'
   | 'Dispensa Eletrônica'
   | 'Concorrência Eletrônica'
-  | 'Leilão Eletrônico';
+  | 'Leilão Eletrônico'
+  | 'Compra Direta';
 
 export type PlataformaLicitacao = 'BLL' | 'BNC';
 

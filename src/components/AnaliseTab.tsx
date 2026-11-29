@@ -3,6 +3,7 @@ import { Licitacao, ItemLicitacao, ContatoPrefeitura } from '../types';
 import { compilarAnalises, ResumoEstado, ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { MapaBrasilInterativo } from './MapaBrasilInterativo';
 import { GraficosAnalise } from './GraficosAnalise';
+import { ResumoExecutivoAnalise } from './ResumoExecutivoAnalise';
 import { formatarMoeda } from '../utils/numberToWordsPtBr';
 import {
   BarChart3,
@@ -36,6 +37,7 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
   onSelecionarLicitacao,
   onNavegarPara,
 }) => {
+  const [subAba, setSubAba] = useState<'geral' | 'resumo_executivo'>('geral');
   const [estadoFiltro, setEstadoFiltro] = useState<string | null>(null);
   const [buscaTabela, setBuscaTabela] = useState('');
 
@@ -43,6 +45,16 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
   const analises = useMemo(() => {
     return compilarAnalises(licitacoes, itens, contatos);
   }, [licitacoes, itens, contatos]);
+
+  // Compila métricas para o Resumo Executivo respeitando o filtro de UF quando ativo
+  const analisesResumo = useMemo(() => {
+    if (!estadoFiltro) return analises;
+    const licitacoesDoEstado = licitacoes.filter(l => {
+      const ufLic = l.uf || detectarEstado(l.orgao, contatos);
+      return ufLic === estadoFiltro;
+    });
+    return compilarAnalises(licitacoesDoEstado, itens, contatos);
+  }, [estadoFiltro, analises, licitacoes, itens, contatos]);
 
   // Licitações filtradas pelo estado selecionado no mapa ou na busca
   const licitacoesFiltradas = useMemo(() => {
@@ -98,24 +110,75 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
           </div>
         </div>
 
-        {/* Indicador de filtro ativo */}
-        {estadoFiltro && (
-          <div className="flex items-center gap-2 p-1.5 px-3 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs">
-            <span className="text-blue-700 dark:text-blue-300 font-semibold">
-              Filtrado por: {infoEstadoSelecionado?.nome} ({estadoFiltro})
-            </span>
+        {/* Navegação de Sub-Abas + Indicador de filtro ativo */}
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+          <div
+            role="tablist"
+            aria-label="Sub-abas de Análise"
+            className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+          >
             <button
               type="button"
-              onClick={() => setEstadoFiltro(null)}
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded cursor-pointer"
-              title="Remover filtro"
+              role="tab"
+              aria-selected={subAba === 'geral'}
+              onClick={() => setSubAba('geral')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                subAba === 'geral'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Visão Geral & Mapa</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subAba === 'resumo_executivo'}
+              onClick={() => setSubAba('resumo_executivo')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                subAba === 'resumo_executivo'
+                  ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-slate-200 dark:border-slate-700'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>Resumo Executivo</span>
             </button>
           </div>
-        )}
+
+          {estadoFiltro && (
+            <div className="flex items-center gap-2 p-1.5 px-3 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs whitespace-nowrap shrink-0">
+              <span className="text-blue-700 dark:text-blue-300 font-semibold">
+                Filtrado por: {infoEstadoSelecionado?.nome} ({estadoFiltro})
+              </span>
+              <button
+                type="button"
+                onClick={() => setEstadoFiltro(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded cursor-pointer"
+                title="Remover filtro"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
+      {subAba === 'resumo_executivo' ? (
+        <ResumoExecutivoAnalise
+          modalidades={analisesResumo.modalidades}
+          meses={analisesResumo.mesesOrdenados}
+          kpis={analisesResumo.kpis}
+          estadoFiltroLabel={
+            estadoFiltro
+              ? `${infoEstadoSelecionado?.nome || estadoFiltro} (${estadoFiltro})`
+              : null
+          }
+          onLimparFiltroEstado={() => setEstadoFiltro(null)}
+        />
+      ) : (
+        <>
       {/* Cards de Métricas Principais (KPIs) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         {/* Total de Licitações */}
@@ -452,6 +515,8 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

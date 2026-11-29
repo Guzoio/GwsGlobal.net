@@ -161,10 +161,10 @@ export default function App() {
     return lista;
   }, [licitacoes, tickerMinuto]);
 
-  // Alertas consolidados no Sininho (Cobranças + Acompanhamentos/Pregoeiro)
+  // Alertas consolidados no Sininho (Acompanhamentos/Pregoeiro)
   const todosAlertasSininho = useMemo(() => {
-    return [...alertasPregoeiro, ...alertasCobrancas];
-  }, [alertasPregoeiro, alertasCobrancas]);
+    return alertasPregoeiro;
+  }, [alertasPregoeiro]);
 
   // Alerta sonoro automático sempre que novos alertas forem detectados
   const qtdAlertasAnteriorRef = React.useRef<number>(todosAlertasSininho.length);
@@ -1274,7 +1274,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#D4DAE2] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 relative overflow-x-hidden">
       {/* Barra de navegação do topo (Menu, Logo, Nuvem, Tema, Calcular e Sair) */}
       <Header
         sidebarAberta={sidebarMobileAberta}
@@ -1295,16 +1295,7 @@ export default function App() {
         onAlternarTema={handleAlternarTema}
         alertasCobrancas={todosAlertasSininho}
         onNavegarParaAlerta={(alerta) => {
-          if (alerta.tipo === 'pregoeiro_retorno') {
-            navegarPara('historico', alerta.licitacaoId || undefined);
-          } else {
-            navegarPara('cobrancas');
-            if (alerta.cobrancaId) setCobrancaDestaqueId(alerta.cobrancaId);
-          }
-        }}
-        onNavegarParaCobranca={(id) => {
-          navegarPara('cobrancas');
-          if (id) setCobrancaDestaqueId(id);
+          navegarPara('historico', alerta.licitacaoId || undefined);
         }}
         onTestarSomNotificacao={tocarSomNotificacao}
         onConcluirAvisoPregoeiro={handleConcluirAvisoPregoeiro}

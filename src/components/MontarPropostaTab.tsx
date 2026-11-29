@@ -112,9 +112,28 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
     itensAtuais.length > 0 && itensAtuais.every(i => i.selecionado !== false);
   const nenhumEstaSelecionado = itensSelecionados.length === 0;
 
+  const calcularProximoNumeroInteiro = (lista: ItemLicitacao[]): number => {
+    if (lista.length === 0) return 1;
+    const maior = Math.max(...lista.map(i => Number(i.num_item) || 0));
+    return Math.floor(maior) + 1;
+  };
+
+  const calcularProximoAposSalvar = (atual: number): number => {
+    if (Number.isInteger(atual)) return atual + 1;
+    const partes = String(atual).split('.');
+    const inteiro = parseInt(partes[0], 10) || 0;
+    const decStr = partes[1] || '0';
+    const decNum = parseInt(decStr, 10) || 0;
+    if (decStr.length === 1 && decNum < 9) {
+      return Number(`${inteiro}.${decNum + 1}`);
+    }
+    return inteiro + 1;
+  };
+
   // Form State
-  const proximoNumeroItem = (itensAtuais.length > 0 ? Math.max(...itensAtuais.map(i => i.num_item)) : 0) + 1;
+  const proximoNumeroItem = calcularProximoNumeroInteiro(itensAtuais);
   const [numItem, setNumItem] = useState<number>(proximoNumeroItem);
+  const [numItemTexto, setNumItemTexto] = useState<string>(String(proximoNumeroItem));
   const [linkProduto, setLinkProduto] = useState('');
   const [descricaoCurta, setDescricaoCurta] = useState('');
   const [descricaoTecnica, setDescricaoTecnica] = useState('');
@@ -173,8 +192,9 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
 
   // Sempre que a licitação ativa mudar (inclusive ao criar nova), limpa o formulário de itens e inicia no item 1
   useEffect(() => {
-    const proxNum = (itensAtuais.length > 0 ? Math.max(...itensAtuais.map(i => i.num_item)) : 0) + 1;
+    const proxNum = calcularProximoNumeroInteiro(itensAtuais);
     setNumItem(proxNum);
+    setNumItemTexto(String(proxNum));
     setIdItemEditando(null);
     setLinkProduto('');
     setDescricaoCurta('');
@@ -333,8 +353,9 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   // Cancelar a edição do item e restaurar formulário para cadastro
   const handleCancelarEdicao = () => {
     setIdItemEditando(null);
-    const proxNum = (itensAtuais.length > 0 ? Math.max(...itensAtuais.map(i => i.num_item)) : 0) + 1;
+    const proxNum = calcularProximoNumeroInteiro(itensAtuais);
     setNumItem(proxNum);
+    setNumItemTexto(String(proxNum));
     setLinkProduto('');
     setDescricaoCurta('');
     setDescricaoTecnica('');
@@ -356,6 +377,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   const handleCarregarItemParaEdicao = (item: ItemLicitacao) => {
     setIdItemEditando(item.id);
     setNumItem(item.num_item);
+    setNumItemTexto(String(item.num_item));
     setLinkProduto(item.link_produto || '');
     setDescricaoCurta(item.descricao_curta);
     setDescricaoTecnica(item.descricao_tecnica);
@@ -528,7 +550,13 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
       return;
     }
     if (!descricaoCurta.trim() || !descricaoTecnica.trim() || !marca.trim()) {
-      setNotificacao({ tipo: 'erro', texto: 'Preencha a descrição curta, técnica e marca do produto.' });
+      setNotificacao({ tipo: 'erro', texto: 'Preencha o título, a descrição técnica e a marca do produto.' });
+      return;
+    }
+
+    const numItemNormalizado = parseFloat(numItemTexto.replace(/,/g, '.'));
+    if (isNaN(numItemNormalizado) || numItemNormalizado <= 0) {
+      setNotificacao({ tipo: 'erro', texto: 'Informe um número de item válido (ex: 1 ou 6.1).' });
       return;
     }
 
@@ -545,7 +573,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
       if (itemExistente && onAtualizarItem) {
         onAtualizarItem({
           ...itemExistente,
-          num_item: numItem,
+          num_item: numItemNormalizado,
           link_produto: linkProduto.trim() || undefined,
           descricao_curta: descricaoCurta.trim(),
           descricao_tecnica: descTecnicaLimpa,
@@ -561,7 +589,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
 
         setNotificacao({
           tipo: 'sucesso',
-          texto: `Item #${numItem} atualizado com sucesso na proposta!`,
+          texto: `Item #${numItemNormalizado} atualizado com sucesso na proposta!`,
         });
         handleCancelarEdicao();
         return;
@@ -571,7 +599,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
     // MODO DE CRIAÇÃO DE NOVO ITEM:
     onAdicionarItem({
       licitacao_id: Number(licitacaoAtual.id),
-      num_item: numItem,
+      num_item: numItemNormalizado,
       link_produto: linkProduto.trim() || undefined,
       descricao_curta: descricaoCurta.trim(),
       descricao_tecnica: descTecnicaLimpa,
@@ -587,7 +615,9 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
     });
 
     // Reset for next item
-    setNumItem(numItem + 1);
+    const proxItem = calcularProximoAposSalvar(numItemNormalizado);
+    setNumItem(proxItem);
+    setNumItemTexto(String(proxItem));
     setLinkProduto('');
     setDescricaoCurta('');
     setDescricaoTecnica('');
@@ -600,7 +630,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
     setImagemBase64('');
     setObservacoes('');
     setMostrarObservacoes(false);
-    setNotificacao({ tipo: 'sucesso', texto: `Item #${numItem} salvo com sucesso na licitação!` });
+    setNotificacao({ tipo: 'sucesso', texto: `Item #${numItemNormalizado} salvo com sucesso na licitação!` });
   };
 
   const abrirModalEditarLances = (item: ItemLicitacao) => {
@@ -825,21 +855,41 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Item Nº *
+                Item Nº
               </label>
               <input
-                type="number"
-                min="1"
+                type="text"
+                inputMode="decimal"
                 required
-                value={numItem}
-                onChange={e => setNumItem(parseInt(e.target.value, 10) || 1)}
+                value={numItemTexto}
+                onChange={e => {
+                  const semVirgula = e.target.value.replace(/,/g, '.').replace(/[^\d.]/g, '');
+                  const partes = semVirgula.split('.');
+                  const limpo =
+                    partes.length > 2 ? `${partes[0]}.${partes.slice(1).join('')}` : semVirgula;
+                  setNumItemTexto(limpo);
+                  const parsed = parseFloat(limpo);
+                  if (!isNaN(parsed) && parsed > 0) {
+                    setNumItem(parsed);
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = parseFloat(numItemTexto.replace(/,/g, '.'));
+                  if (!isNaN(parsed) && parsed > 0) {
+                    setNumItem(parsed);
+                    setNumItemTexto(String(parsed));
+                  } else {
+                    setNumItemTexto(String(numItem));
+                  }
+                }}
+                placeholder="Ex: 1 ou 6.1"
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-md font-mono tabular-nums focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 font-bold"
               />
             </div>
 
             <div className="sm:col-span-4">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Marca / Modelo do Fabricante *
+                MARCA
               </label>
               <input
                 type="text"
@@ -868,10 +918,10 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
             </div>
           </div>
 
-          {/* Descrição Curta (Para a Tabela de Proposta do Edital) */}
+          {/* Título do Produto (Para a Tabela de Proposta do Edital) */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Descrição Curta do Produto (Para a Tabela do Anexo I) *
+              TÍTULO
             </label>
             <input
               type="text"
@@ -887,7 +937,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Descrição Técnica Completa (Para o Catálogo Ilustrativo e Termo de Referência) *
+                DESCRIÇÃO TÉCNICA
               </label>
               <button
                 type="button"
@@ -912,8 +962,8 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
               required
               rows={5}
               value={descricaoTecnica}
-              onChange={e => setDescricaoTecnica(limparTextoDescricaoTecnica(e.target.value))}
-              placeholder="Cole aqui a descrição técnica formatada do produto para o catálogo ilustrado..."
+              onChange={e => setDescricaoTecnica(e.target.value)}
+              placeholder="Cole ou digite aqui a descrição técnica formatada do produto (use Enter para quebrar linha ou criar novo parágrafo)..."
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-md focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 leading-relaxed font-sans"
             />
 

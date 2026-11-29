@@ -17,6 +17,7 @@ const MODALIDADES: ModalidadeLic[] = [
   'Dispensa Eletrônica',
   'Concorrência Eletrônica',
   'Leilão Eletrônico',
+  'Compra Direta',
 ];
 
 export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({

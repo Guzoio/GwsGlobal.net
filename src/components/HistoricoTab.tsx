@@ -1023,12 +1023,13 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
                             onClick={() => onSelecionarLicitacao(lic.id)}
-                            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0F2C59] dark:bg-blue-600 dark:hover:bg-blue-500 dark:text-white font-bold text-xs rounded-md transition-colors flex items-center gap-1.5 cursor-pointer border border-blue-200 dark:border-blue-500"
+                            className="px-2 py-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold text-xs rounded-md transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                             title="Editar Licitação / Montar Proposta"
                           >
-                            <FileEdit className="w-3.5 h-3.5 text-blue-700 dark:text-amber-300" />
-                            <span>Editar</span>
+                            <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                            <span className="underline underline-offset-2">Editar</span>
                           </button>
                           <button
                             onClick={() => setLicitacaoParaExcluir(lic)}

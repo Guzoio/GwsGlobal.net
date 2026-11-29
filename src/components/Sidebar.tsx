@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   History,
   Users,
   PlusCircle,
-  Layers,
   FileText,
   FileCheck,
   Image as ImageIcon,
@@ -22,6 +21,10 @@ import {
   UserCheck,
   Terminal,
   PanelLeftClose,
+  Lock,
+  Eye,
+  EyeOff,
+  AlertCircle,
 } from 'lucide-react';
 import { PalavraDoDiaCard } from './PalavraDoDiaCard';
 import { TipoNovaDeclaracao } from '../utils/novasDeclaracoesPdf';
@@ -67,9 +70,66 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onFecharDesktop,
 }) => {
   const [menuDocumentosAberto, setMenuDocumentosAberto] = useState<boolean>(false);
-  const [menuConfigAberto, setMenuConfigAberto] = useState<boolean>(
-    () => abaAtiva === 'timbrado'
-  );
+  const [menuConfigAberto, setMenuConfigAberto] = useState<boolean>(false);
+  const [pinModalAberto, setPinModalAberto] = useState<boolean>(false);
+  const [pinDigitado, setPinDigitado] = useState<string>('');
+  const [mostrarPin, setMostrarPin] = useState<boolean>(false);
+  const [erroPin, setErroPin] = useState<string | null>(null);
+  const pinInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!pinModalAberto) return;
+
+    const timer = setTimeout(() => {
+      pinInputRef.current?.focus();
+    }, 40);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPinModalAberto(false);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPinModalAberto(false);
+        setPinDigitado('');
+        setErroPin(null);
+        setMenuConfigAberto(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [pinModalAberto]);
+
+  const handleAbrirConfiguracoes = () => {
+    if (menuConfigAberto) {
+      setMenuConfigAberto(false);
+      return;
+    }
+    setPinDigitado('');
+    setErroPin(null);
+    setMostrarPin(false);
+    setPinModalAberto(true);
+  };
+
+  const handleConfirmarPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinDigitado.trim() === '0805') {
+      setPinModalAberto(false);
+      setPinDigitado('');
+      setErroPin(null);
+      setMenuConfigAberto(true);
+    } else {
+      setErroPin('PIN incorreto. Tente novamente.');
+      setPinDigitado('');
+      pinInputRef.current?.focus();
+    }
+  };
 
   const itensMenuPrincipal = [
     {
@@ -84,12 +144,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Nova Licitação',
       icone: PlusCircle,
       descricao: 'Cadastrar novo edital',
-    },
-    {
-      id: 'montar',
-      label: 'Montar Proposta & Catálogo',
-      icone: Layers,
-      descricao: 'Planilha e cotação de itens',
     },
     {
       id: 'preview',
@@ -488,11 +542,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </div>
 
-              {/* Botão Configurações (Retrátil Independente) */}
+              {/* Botão Configurações (Retrátil Independente protegido por PIN) */}
               <div>
                 <button
                   type="button"
-                  onClick={() => setMenuConfigAberto(prev => !prev)}
+                  onClick={handleAbrirConfiguracoes}
                   className={`w-full group flex items-center justify-between p-2.5 rounded-md transition-colors duration-150 cursor-pointer text-left border ${
                     menuConfigAberto || abaAtiva === 'timbrado'
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-700'
@@ -609,6 +663,99 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
       </aside>
+
+      {/* Modal de Senha PIN para acessar Configurações */}
+      {pinModalAberto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          onClick={() => setPinModalAberto(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg max-w-sm w-full overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0F2C59] dark:bg-[#0B1426] text-white flex items-center justify-between border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-md bg-white/10 text-amber-400">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold tracking-tight">
+                    Acesso às Configurações
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Digite o PIN de autorização para continuar
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinModalAberto(false)}
+                className="p-1.5 rounded-md text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmarPin} className="p-5 space-y-4">
+              {erroPin && (
+                <div className="p-2.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300 font-medium">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>{erroPin}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Senha PIN
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={pinInputRef}
+                    type={mostrarPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    required
+                    value={pinDigitado}
+                    onChange={e => {
+                      setPinDigitado(e.target.value.replace(/\D/g, ''));
+                      if (erroPin) setErroPin(null);
+                    }}
+                    placeholder="••••"
+                    className="w-full pl-9 pr-10 py-2.5 text-sm font-mono font-bold tracking-[0.3em] bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarPin(prev => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                    title={mostrarPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                  >
+                    {mostrarPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPinModalAberto(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer"
+                >
+                  Desbloquear
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 };

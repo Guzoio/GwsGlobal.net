@@ -12,8 +12,8 @@ import {
   Check,
   AlertTriangle,
 } from 'lucide-react';
-import { LogoGwsGlobal } from './LogoGwsGlobal';
 import { SininhoNotificacoes } from './SininhoNotificacoes';
+import { NoticiasTicker } from './NoticiasTicker';
 import { AlertaCobranca, CloudSyncStatus } from '../types';
 
 interface HeaderProps {
@@ -30,7 +30,6 @@ interface HeaderProps {
   onAlternarTema?: (novoTema?: 'light' | 'dark') => void;
   alertasCobrancas?: AlertaCobranca[];
   onNavegarParaAlerta?: (alerta: AlertaCobranca) => void;
-  onNavegarParaCobranca?: (cobrancaId?: string) => void;
   onTestarSomNotificacao?: () => void;
   onConcluirAvisoPregoeiro?: (licitacaoId: number) => void;
 }
@@ -48,7 +47,6 @@ export const Header: React.FC<HeaderProps> = ({
   onAlternarTema,
   alertasCobrancas = [],
   onNavegarParaAlerta,
-  onNavegarParaCobranca,
   onTestarSomNotificacao,
   onConcluirAvisoPregoeiro,
 }) => {
@@ -102,28 +100,19 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <div
-            className="flex items-center gap-2 sm:gap-3 cursor-pointer group select-none min-w-0"
-            title="GWS GLOBAL.net — Sistema de Gestão de Licitações"
+            className="flex items-center select-none min-w-0"
+            title="GWS.net — Sistema de Gestão de Licitações"
           >
-            {/* Logo oficial */}
-            <div className="relative shrink-0">
-              <LogoGwsGlobal className="w-8 h-8 sm:w-9 sm:h-9 rounded-md border border-slate-200 dark:border-slate-700" />
-            </div>
-
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-none truncate max-w-[115px] sm:max-w-none">
-                  GWS GLOBAL.net
-                </span>
-              </div>
-              <span className="text-[10px] font-medium tracking-wider uppercase text-slate-500 dark:text-slate-400 hidden sm:flex items-center gap-1 mt-1">
-                <span>CRM de Licitações & Propostas</span>
-              </span>
-            </div>
+            <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-none truncate">
+              GWS.net
+            </span>
           </div>
         </div>
 
-        {/* Lado direito: Badge de Sincronização, Sininho de Cobranças, Tema, CALCULAR e SAIR */}
+        {/* Faixa central de notícias em tempo real (estilo trem passando) */}
+        <NoticiasTicker />
+
+        {/* Lado direito: Badge de Sincronização, Sininho de Alertas, Tema, CALCULAR e SAIR */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Badge Visual do Estado de Sincronização (Node Server e Nuvem Firestore) */}
           {cloudStatus && (
@@ -179,11 +168,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Sininho Global de Notificações de Cobranças */}
+          {/* Sininho Global de Notificações */}
           <SininhoNotificacoes
             alertas={alertasCobrancas}
             onNavegarParaAlerta={onNavegarParaAlerta}
-            onNavegarParaCobranca={onNavegarParaCobranca || (() => {})}
             onTestarSom={onTestarSomNotificacao || (() => {})}
             onConcluirAvisoPregoeiro={onConcluirAvisoPregoeiro}
           />

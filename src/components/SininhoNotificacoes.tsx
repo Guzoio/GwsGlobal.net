@@ -2,24 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Bell,
   Volume2,
-  Clock,
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Package,
-  FileText,
-  DollarSign,
   Eye,
   Check,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import { AlertaCobranca } from '../types';
-import { formatarMoeda } from '../utils/numberToWordsPtBr';
 
 interface SininhoNotificacoesProps {
   alertas: AlertaCobranca[];
   onNavegarParaAlerta?: (alerta: AlertaCobranca) => void;
-  onNavegarParaCobranca: (cobrancaId?: string) => void;
   onTestarSom: () => void;
   onConcluirAvisoPregoeiro?: (licitacaoId: number) => void;
 }
@@ -27,12 +21,11 @@ interface SininhoNotificacoesProps {
 export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
   alertas,
   onNavegarParaAlerta,
-  onNavegarParaCobranca,
   onTestarSom,
   onConcluirAvisoPregoeiro,
 }) => {
   const [aberto, setAberto] = useState(false);
-  const [filtro, setFiltro] = useState<'todos' | 'pregoeiro' | 'criticos' | 'hoje'>('todos');
+  const [filtro, setFiltro] = useState<'todos' | 'pregoeiro' | 'hoje'>('todos');
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Fecha o dropdown se clicar fora
@@ -53,12 +46,10 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
   // Contagens
   const totalAlertas = alertas.length;
   const alertasPregoeiro = alertas.filter(a => a.tipo === 'pregoeiro_retorno');
-  const alertasCriticos = alertas.filter(a => a.urgencia === 'critica' && a.tipo !== 'pregoeiro_retorno');
   const alertasHoje = alertas.filter(a => a.diasRestantes === 0);
 
   const alertasFiltrados = alertas.filter(a => {
     if (filtro === 'pregoeiro') return a.tipo === 'pregoeiro_retorno';
-    if (filtro === 'criticos') return a.urgencia === 'critica';
     if (filtro === 'hoje') return a.diasRestantes === 0;
     return true;
   });
@@ -67,17 +58,6 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
     switch (tipo) {
       case 'pregoeiro_retorno':
         return <Eye className="w-4 h-4 text-amber-500" />;
-      case 'entrega_hoje':
-      case 'entrega_atrasada':
-        return <Package className="w-4 h-4 text-blue-500" />;
-      case 'nota_pendente':
-        return <FileText className="w-4 h-4 text-indigo-500" />;
-      case 'liquidacao_vencendo':
-      case 'liquidacao_atrasada':
-        return <Clock className="w-4 h-4 text-amber-500" />;
-      case 'pagamento_vencendo':
-      case 'pagamento_atrasado':
-        return <DollarSign className="w-4 h-4 text-emerald-500" />;
       default:
         return <AlertTriangle className="w-4 h-4 text-slate-500" />;
     }
@@ -98,8 +78,8 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
         }`}
         title={
           totalAlertas > 0
-            ? `${totalAlertas} alerta(s) de cobrança ativo(s)! Clique para ver prazos e entregas.`
-            : 'Notificações de Cobranças (Nenhum alerta pendente)'
+            ? `${totalAlertas} alerta(s) ativo(s)! Clique para visualizar.`
+            : 'Notificações (Nenhum alerta pendente)'
         }
       >
         <Bell className="w-4 h-4" />
@@ -123,7 +103,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
               </div>
               <div>
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Alertas de Cobranças</span>
+                  <span>Alertas & Avisos</span>
                   {totalAlertas > 0 && (
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-rose-600 text-white">
                       {totalAlertas}
@@ -131,7 +111,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                   )}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Entregas, notas, liquidação e pagamentos
+                  Retornos do pregoeiro e acompanhamentos
                 </p>
               </div>
             </div>
@@ -184,19 +164,6 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                   <span>Pregoeiro ({alertasPregoeiro.length})</span>
                 </button>
               )}
-              {alertasCriticos.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setFiltro('criticos')}
-                  className={`px-2.5 py-1 rounded font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
-                    filtro === 'criticos'
-                      ? 'bg-rose-600 text-white'
-                      : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                  }`}
-                >
-                  <span>🔴 Atrasados ({alertasCriticos.length})</span>
-                </button>
-              )}
               {alertasHoje.length > 0 && (
                 <button
                   type="button"
@@ -207,7 +174,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                       : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
                   }`}
                 >
-                  <span>⚠️ Vence Hoje ({alertasHoje.length})</span>
+                  <span>Hoje ({alertasHoje.length})</span>
                 </button>
               )}
             </div>
@@ -224,7 +191,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                   Tudo em dia!
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
-                  Não há avisos de pregoeiro ou cobranças pendentes para este filtro. O sistema continuará monitorando em tempo real.
+                  Não há avisos pendentes no momento. O sistema continuará monitorando em tempo real.
                 </p>
               </div>
             ) : (
@@ -235,11 +202,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                     key={alerta.id}
                     onClick={() => {
                       setAberto(false);
-                      if (onNavegarParaAlerta) {
-                        onNavegarParaAlerta(alerta);
-                      } else {
-                        onNavegarParaCobranca(alerta.cobrancaId);
-                      }
+                      onNavegarParaAlerta?.(alerta);
                     }}
                     className={`p-3 sm:p-3.5 hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group flex items-start gap-3 ${
                       ehPregoeiro
@@ -270,24 +233,15 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                         <h4 className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
                           {alerta.titulo}
                         </h4>
-                        {ehPregoeiro ? (
+                        {ehPregoeiro && (
                           <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0 font-mono bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
                             {alerta.horario ? `⏰ ${alerta.horario}` : '⏰ Retorno'}
                           </span>
-                        ) : (
-                          alerta.valorNota !== undefined && (
-                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0 font-mono">
-                              {formatarMoeda(alerta.valorNota)}
-                            </span>
-                          )
                         )}
                       </div>
 
                       <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 mt-0.5 line-clamp-1">
                         {alerta.prefeitura}
-                        {alerta.numeroNota && (
-                          <span className="text-slate-400 font-normal"> • NF: {alerta.numeroNota}</span>
-                        )}
                       </p>
 
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
@@ -299,8 +253,6 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                           className={`font-bold px-2 py-0.5 rounded-md ${
                             ehPregoeiro
                               ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                              : alerta.urgencia === 'critica'
-                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                               : alerta.diasRestantes === 0
                               ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                               : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
@@ -308,10 +260,8 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                         >
                           {ehPregoeiro
                             ? 'Acompanhamento Pregoeiro'
-                            : alerta.urgencia === 'critica'
-                            ? 'Atrasado'
                             : alerta.diasRestantes === 0
-                            ? 'Vence Hoje'
+                            ? 'Hoje'
                             : 'Próximo'}
                         </span>
 
@@ -331,7 +281,7 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                             </button>
                           )}
                           <span className="text-blue-600 dark:text-blue-400 font-bold inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                            {ehPregoeiro ? 'Ver Licitação' : 'Abrir cobrança'} <ArrowRight className="w-3 h-3" />
+                            Ver Licitação <ArrowRight className="w-3 h-3" />
                           </span>
                         </div>
                       </div>
@@ -340,24 +290,6 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
                 );
               })
             )}
-          </div>
-
-          {/* Footer do Painel */}
-          <div className="p-3 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Módulo de Cobranças GWS
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setAberto(false);
-                onNavegarParaCobranca();
-              }}
-              className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <span>Ver Painel Completo</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
           </div>
         </div>
       )}

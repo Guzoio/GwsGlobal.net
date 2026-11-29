@@ -180,6 +180,240 @@ app.get('/api/health', (_req, res) => {
 });
 
 // ====================================================================
+// FEED DE NOTÍCIAS EM TEMPO REAL (PROXY RSS G1 COM CACHE E VALIDAÇÃO)
+// ====================================================================
+interface NoticiaTickerItem {
+  id: string;
+  titulo: string;
+  link: string;
+  fonte: string;
+  publicadoEm?: string;
+}
+
+const NOTICIAS_FEEDS_ALLOWLIST = [
+  { fonte: 'G1', url: 'https://g1.globo.com/rss/g1/economia/' },
+  { fonte: 'G1', url: 'https://g1.globo.com/rss/g1/politica/' },
+  { fonte: 'Agência Brasil', url: 'https://agenciabrasil.ebc.com.br/rss/economia/feed.xml' },
+  { fonte: 'Agência Brasil', url: 'https://agenciabrasil.ebc.com.br/rss/politica/feed.xml' },
+  { fonte: 'ConJur', url: 'https://www.conjur.com.br/feed/' },
+];
+const NOTICIAS_CACHE_TTL_MS = 5 * 60 * 1000;
+let noticiasCache: { timestamp: number; itens: NoticiaTickerItem[] } | null = null;
+
+function decodificarTextoRss(raw: string): string {
+  if (!raw) return '';
+  const semCdata = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
+  const semTags = semCdata.replace(/<[^>]+>/g, ' ');
+  return semTags
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extrairTagRss(bloco: string, tag: string): string {
+  const regex = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const match = bloco.match(regex);
+  return match ? match[1].trim() : '';
+}
+
+function validarUrlNoticia(rawUrl: string): string | null {
+  const limpa = decodificarTextoRss(rawUrl);
+  if (!limpa) return null;
+  try {
+    const parsed = new URL(limpa);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Regras de relevância para filtrar apenas notícias que impactam licitações, compras públicas,
+// contratos governamentais, tributação, micro/pequenas empresas, orçamento público e custos logísticos.
+const REGEX_IMPACTO_LICITACAO_DIRETO =
+  /licita[cç][aãõo]|preg[aã]o|compras?\s+p[uú]blic|pncp|14\.?133|dispensa\s+eletr[oô]nica|inexigibilidade|registro\s+de\s+pre[cç]os|contrato(?:s)?\s+p[uú]blic|contrata[cç][aã]o\s+p[uú]blic|empenho|precat[oó]rio|\btcu\b|tribunal\s+de\s+contas|\bcgu\b|controladoria-geral|emenda(?:s)?\s+parlamentar|obra(?:s)?\s+p[uú]blic/i;
+
+const REGEX_IMPACTO_TRIBUTO_EMPRESA =
+  /reforma\s+tribut[aá]ria|simples\s+nacional|microempresa|pequen[oa]s?\s+neg[oó]cio|pequen[oa]\s+empresa|\bmei\b|nota\s+fiscal|nf-?e|\bicms\b|\biss\b|\bibs\b|\bcbs\b|al[ií]quota|imposto(?:s)?|tribut[oáa]|desonera[cç][aã]o|or[cç]amento\s+p[uú]blico|contas\s+do\s+governo|contas\s+p[uú]blic|arcabou[cç]o\s+fiscal|ajuste\s+fiscal|super[aá]vit|d[eé]ficit|repasse|\bbndes\b|\bsebrae\b|subven[cç][aã]o/i;
+
+const REGEX_IMPACTO_CUSTOS_MERCADO =
+  /\bd[oó]lar\b|c[aâ]mbio|\bselic\b|taxa\s+de\s+juros|copom|infla[cç][aã]o|\bipca\b|igp-m|\bdiesel\b|\bfrete\b|transporte\s+de\s+carga|log[ií]stica|tarifa\s+de\s+importa[cç][aã]o/i;
+
+const REGEX_RUIDO_FORA_ESCOPO =
+  /^v[ií]deos?:|concurso|vagas|como\s+se\s+inscrever|sal[aá]rio\s+de\s+at[eé]|bbb|novela|futebol|campeonato|chuva|temporal|alagamento|queimada|homic[ií]dio|corpo\s+de|acidente|\buti\b|nudes|gafe|morto-vivo|dem[eê]ncia|iraniana|malvinas|macron|milei|espanha|olimp[ií]ada|pipoca|caf[eé]\s+raro|jap[aã]o|openai|apple|carne\s+dopada|jogos\s+e\s+apostas|atropelamento\s+de\s+animais/i;
+
+interface NoticiaPontuada extends NoticiaTickerItem {
+  score: number;
+}
+
+function parsearEFiltrarRssLicitacoes(xml: string, fonte: string): NoticiaPontuada[] {
+  const itens: NoticiaPontuada[] = [];
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = itemRegex.exec(xml)) !== null) {
+    const bloco = match[1];
+    const titulo = decodificarTextoRss(extrairTagRss(bloco, 'title'));
+    const subtitulo = decodificarTextoRss(extrairTagRss(bloco, 'atom:subtitle'));
+    const linkValidado = validarUrlNoticia(extrairTagRss(bloco, 'link'));
+    const pubDate = decodificarTextoRss(extrairTagRss(bloco, 'pubDate'));
+
+    if (!titulo || !linkValidado) continue;
+
+    const textoAnalise = `${titulo} ${subtitulo}`.trim();
+    if (REGEX_RUIDO_FORA_ESCOPO.test(textoAnalise)) continue;
+
+    let score = 0;
+    if (REGEX_IMPACTO_LICITACAO_DIRETO.test(textoAnalise)) score += 100;
+    if (REGEX_IMPACTO_TRIBUTO_EMPRESA.test(textoAnalise)) score += 70;
+    if (REGEX_IMPACTO_CUSTOS_MERCADO.test(textoAnalise)) score += 40;
+
+    // Bônus quando o termo de alto impacto aparece diretamente no título
+    if (
+      REGEX_IMPACTO_LICITACAO_DIRETO.test(titulo) ||
+      /simples\s+nacional|\bmei\b|pequen[oa]s?\s+neg[oó]cio|reforma\s+tribut|\bd[oó]lar\b|\bselic\b|\bdiesel\b|contas\s+do\s+governo/i.test(
+        titulo
+      )
+    ) {
+      score += 25;
+    }
+
+    if (score >= 40) {
+      itens.push({
+        id: `${fonte.toLowerCase().replace(/\s+/g, '_')}_${itens.length}_${Buffer.from(linkValidado).toString('base64').slice(0, 12)}`,
+        titulo,
+        link: linkValidado,
+        fonte,
+        publicadoEm: pubDate || undefined,
+        score,
+      });
+    }
+  }
+  return itens;
+}
+
+app.get('/api/noticias', async (_req, res) => {
+  try {
+    const agora = Date.now();
+    if (noticiasCache && agora - noticiasCache.timestamp < NOTICIAS_CACHE_TTL_MS && noticiasCache.itens.length > 0) {
+      return res.json({
+        sucesso: true,
+        fonte: 'G1 & Economia Pública',
+        filtro: 'licitacoes',
+        atualizadoEm: new Date(noticiasCache.timestamp).toISOString(),
+        itens: noticiasCache.itens,
+      });
+    }
+
+    const resultados = await Promise.allSettled(
+      NOTICIAS_FEEDS_ALLOWLIST.map(async (feed) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5500);
+        try {
+          const resp = await fetch(feed.url, {
+            method: 'GET',
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'GWS-NewsTicker/1.0 (+https://g1.globo.com)',
+              'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+            },
+          });
+          if (!resp.ok) return [];
+          const xml = await resp.text();
+          return parsearEFiltrarRssLicitacoes(xml, feed.fonte);
+        } catch (err) {
+          console.warn(`[GWS Notícias] Falha ao consultar feed ${feed.url}:`, (err as any)?.message || err);
+          return [];
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      })
+    );
+
+    const todasPontuadas: NoticiaPontuada[] = [];
+    const titulosVistos = new Set<string>();
+
+    for (const r of resultados) {
+      if (r.status === 'fulfilled') {
+        for (const item of r.value) {
+          const chave = item.titulo.toLowerCase().replace(/[^a-z0-9à-ú]/gi, '').slice(0, 55);
+          if (!titulosVistos.has(chave)) {
+            titulosVistos.add(chave);
+            todasPontuadas.push(item);
+          }
+        }
+      }
+    }
+
+    // Ordena por relevância para licitações e limita repetições do mesmo assunto
+    todasPontuadas.sort((a, b) => b.score - a.score);
+
+    const itensSelecionados: NoticiaTickerItem[] = [];
+    const contagemPorAssunto: Record<string, number> = {};
+
+    for (const { score: _score, ...item } of todasPontuadas) {
+      const lower = item.titulo.toLowerCase();
+      const assunto = lower.includes('trabuco')
+        ? 'trabuco'
+        : lower.includes('diesel')
+        ? 'diesel'
+        : 'geral';
+
+      if (assunto !== 'geral') {
+        contagemPorAssunto[assunto] = (contagemPorAssunto[assunto] || 0) + 1;
+        if (contagemPorAssunto[assunto] > 2) continue;
+      }
+
+      itensSelecionados.push(item);
+      if (itensSelecionados.length >= 16) break;
+    }
+
+    if (itensSelecionados.length > 0) {
+      noticiasCache = { timestamp: agora, itens: itensSelecionados };
+      return res.json({
+        sucesso: true,
+        fonte: 'G1 & Economia Pública',
+        filtro: 'licitacoes',
+        atualizadoEm: new Date(agora).toISOString(),
+        itens: itensSelecionados,
+      });
+    }
+
+    if (noticiasCache && noticiasCache.itens.length > 0) {
+      return res.json({
+        sucesso: true,
+        fonte: 'G1 & Economia Pública',
+        filtro: 'licitacoes',
+        atualizadoEm: new Date(noticiasCache.timestamp).toISOString(),
+        itens: noticiasCache.itens,
+      });
+    }
+
+    return res.status(502).json({ sucesso: false, erro: 'Não foi possível carregar as notícias no momento.', itens: [] });
+  } catch (err: any) {
+    console.error('[GWS Notícias] Erro interno:', err);
+    return res.status(500).json({ sucesso: false, erro: 'Erro ao obter notícias.', itens: [] });
+  }
+});
+
+// ====================================================================
 // PERSISTÊNCIA DO MÓDULO BLL COMPRAS (DADOS DE SESSÃO/MENSAGENS DO ROBÔ)
 // ====================================================================
 const DATA_DIR = path.resolve(process.cwd(), 'data');

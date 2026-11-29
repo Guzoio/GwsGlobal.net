@@ -10,9 +10,75 @@
 /* Transição suave ao alternar entre tema claro e escuro */
 html, body {
   font-family: var(--font-sans);
-  background-color: #f4f6f9;
+  background-color: #d4dae2;
   color: #0f172a;
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* Tema claro suavizado em cinza corporativo (evita branco ofuscante, mantendo documentos A4 em .manter-branco) */
+html:not(.dark) .bg-\[\#F4F6F9\] {
+  background-color: #d4dae2;
+}
+
+html:not(.dark) .bg-white:not(.manter-branco):not([data-keep-white="true"]):not(.manter-branco *) {
+  background-color: #e5e9ef;
+}
+
+html:not(.dark) .bg-slate-50:not(.manter-branco):not(.manter-branco *) {
+  background-color: #dbe1e9;
+}
+
+html:not(.dark) .bg-slate-100:not(.manter-branco):not(.manter-branco *) {
+  background-color: #ced6e0;
+}
+
+html:not(.dark) [class*="bg-slate-50/"]:not(.manter-branco):not(.manter-branco *) {
+  background-color: #dbe1e9;
+}
+
+html:not(.dark) [class*="bg-slate-100/"]:not(.manter-branco):not(.manter-branco *) {
+  background-color: #ced6e0;
+}
+
+html:not(.dark) .border-slate-200:not(.manter-borda):not(.manter-branco *) {
+  border-color: #bfc9d6;
+}
+
+html:not(.dark) .border-slate-100:not(.manter-borda):not(.manter-branco *) {
+  border-color: #cad3df;
+}
+
+html:not(.dark) .border-slate-300:not(.manter-borda):not(.manter-branco *) {
+  border-color: #aeb9c8;
+}
+
+html:not(.dark) .divide-slate-200:not(.manter-branco *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: #bfc9d6;
+}
+
+html:not(.dark) .divide-slate-100:not(.manter-branco *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: #cad3df;
+}
+
+html:not(.dark) .hover\:bg-slate-50:not(.manter-branco *):hover {
+  background-color: #d5dce6;
+}
+
+html:not(.dark) .hover\:bg-slate-100:not(.manter-branco *):hover {
+  background-color: #c8d1dd;
+}
+
+html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(.manter-input):not(.manter-branco *),
+html:not(.dark) textarea:not(.manter-input):not(.manter-branco *),
+html:not(.dark) select:not(.manter-input):not(.manter-branco *) {
+  background-color: #eef1f5;
+  color: #0f172a;
+  border-color: #aeb9c8;
+}
+
+html:not(.dark) .manter-branco {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
 }
 
 html.dark {
@@ -229,4 +295,25 @@ html.dark ::-webkit-scrollbar-thumb {
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #334155;
+}
+
+/* Esteira contínua de notícias no cabeçalho (estilo ticker passando) */
+@keyframes gws-ticker-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.gws-ticker-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: gws-ticker-marquee var(--ticker-duration, 90s) linear infinite;
+}
+
+.gws-ticker-container:hover .gws-ticker-track {
+  animation-play-state: paused;
 }
