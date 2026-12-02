@@ -11,7 +11,7 @@ import { CadastrarLicitacaoTab } from './components/CadastrarLicitacaoTab';
 import { MontarPropostaTab } from './components/MontarPropostaTab';
 import { VisualizarPdfTab } from './components/VisualizarPdfTab';
 import { PapelTimbradoTab } from './components/PapelTimbradoTab';
-import { CalculadoraOfertaDrawer } from './components/CalculadoraOfertaDrawer';
+import { CalculadoraOfertaDrawer, DadosCalculadoraEnviar } from './components/CalculadoraOfertaDrawer';
 import { LoginScreen } from './components/LoginScreen';
 import { SegurancaModal } from './components/SegurancaModal';
 import { ModalDeclaracaoUnificada } from './components/ModalDeclaracaoUnificada';
@@ -243,6 +243,7 @@ export default function App() {
   );
   const [calculadoraAberta, setCalculadoraAberta] = useState<boolean>(false);
   const [calculadoraMinimizada, setCalculadoraMinimizada] = useState<boolean>(false);
+  const [dadosCalculadoraParaItem, setDadosCalculadoraParaItem] = useState<DadosCalculadoraEnviar | null>(null);
   const [sidebarMobileAberta, setSidebarMobileAberta] = useState<boolean>(false);
   const [sidebarDesktopAberta, setSidebarDesktopAberta] = useState<boolean>(() => {
     try {
@@ -1307,6 +1308,14 @@ export default function App() {
         modoFixo={abaAtiva === 'montar'}
         minimizada={abaAtiva === 'montar' ? calculadoraMinimizada : false}
         onAlternarMinimizar={() => setCalculadoraMinimizada(prev => !prev)}
+        onEnviarParaItem={(dados) => {
+          setDadosCalculadoraParaItem({ ...dados, idEnvio: Date.now() });
+          if (abaAtiva !== 'montar') {
+            navegarPara('montar');
+            setCalculadoraAberta(false);
+          }
+          mostrarToast('Valores enviados da calculadora para o item!', 'sucesso');
+        }}
         onFechar={() => {
           if (abaAtiva === 'montar') {
             setCalculadoraMinimizada(true);
@@ -1561,6 +1570,8 @@ export default function App() {
             onForcarSalvarProposta={handleForcarSalvarProposta}
             onAtualizarUfLicitacao={handleAtualizarUfLicitacao}
             calculadoraFixaAberta={abaAtiva === 'montar' && !calculadoraMinimizada}
+            dadosCalculadoraRecebidos={dadosCalculadoraParaItem}
+            onConsumirDadosCalculadora={() => setDadosCalculadoraParaItem(null)}
           />
         )}
 

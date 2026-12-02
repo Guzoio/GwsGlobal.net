@@ -15,8 +15,17 @@ import {
   ChevronRight,
   ChevronLeft,
   Minimize2,
+  Send,
 } from 'lucide-react';
 import { formatarMoeda, parseMoedaBrasileira, formatarNumeroPtBr } from '../utils/numberToWordsPtBr';
+
+export interface DadosCalculadoraEnviar {
+  idEnvio?: number;
+  quantidade: number;
+  precoPrefeitura: number;
+  limiteUnidade: number;
+  limiteLote: number;
+}
 
 interface CalculadoraOfertaDrawerProps {
   aberto: boolean;
@@ -24,6 +33,7 @@ interface CalculadoraOfertaDrawerProps {
   modoFixo?: boolean;
   minimizada?: boolean;
   onAlternarMinimizar?: () => void;
+  onEnviarParaItem?: (dados: DadosCalculadoraEnviar) => void;
 }
 
 export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = ({
@@ -32,6 +42,7 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
   modoFixo = false,
   minimizada = false,
   onAlternarMinimizar,
+  onEnviarParaItem,
 }) => {
   // Inputs da calculadora
   const [quantidade, setQuantidade] = useState<number | string>(6);
@@ -39,6 +50,7 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
   const [precoFornecedor, setPrecoFornecedor] = useState<string>('959,00');
   const [margemLucro, setMargemLucro] = useState<number | string>(30);
   const [copiadoCampo, setCopiadoCampo] = useState<string | null>(null);
+  const [enviadoFeedback, setEnviadoFeedback] = useState<boolean>(false);
 
   // Parsing numérico seguro com suporte a vírgula e ponto brasileiros
   const qtdNum = typeof quantidade === 'string' ? parseFloat(quantidade) || 0 : quantidade;
@@ -80,6 +92,21 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
     setPrecoPrefeitura('');
     setPrecoFornecedor('');
     setMargemLucro(30);
+  };
+
+  const podeEnviarDados =
+    qtdNum > 0 || precoPrefeituraNum > 0 || limiteUnidade > 0 || limiteLote > 0;
+
+  const handleEnviarDados = () => {
+    if (!onEnviarParaItem || !podeEnviarDados) return;
+    onEnviarParaItem({
+      quantidade: Math.max(1, Math.round(qtdNum || 1)),
+      precoPrefeitura: precoPrefeituraNum,
+      limiteUnidade,
+      limiteLote,
+    });
+    setEnviadoFeedback(true);
+    setTimeout(() => setEnviadoFeedback(false), 2000);
   };
 
   if (!aberto) return null;
@@ -462,15 +489,41 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
           </div>
         </div>
 
-        {/* Rodapé simples */}
-        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <span className="text-[10px] text-slate-400">
-            Cálculo em tempo real
-          </span>
+        {/* Rodapé com ação rápida de Enviar para o formulário do item */}
+        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          {onEnviarParaItem ? (
+            <button
+              type="button"
+              onClick={handleEnviarDados}
+              disabled={!podeEnviarDados}
+              className={`flex-1 px-3.5 py-2 text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                enviadoFeedback
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+              title="Enviar Quantidade, Preço Prefeitura, Limite Unidade e Limite Lote para o cadastro de item da licitação"
+            >
+              {enviadoFeedback ? (
+                <>
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>Dados Enviados!</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  <span>Enviar para Item</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <span className="text-[10px] text-slate-400">
+              Cálculo em tempo real
+            </span>
+          )}
           <button
             type="button"
             onClick={onFechar}
-            className="px-4 py-2 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-md transition-colors cursor-pointer"
+            className="px-4 py-2 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-md transition-colors cursor-pointer shrink-0"
           >
             Fechar
           </button>

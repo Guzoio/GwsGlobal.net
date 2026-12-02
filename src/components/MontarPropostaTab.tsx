@@ -46,6 +46,7 @@ import { limparTextoDescricaoTecnica } from '../utils/sanitizarDescricao';
 import { redimensionarEComprimirImagem, obterLicitacoes } from '../utils/storage';
 import { ModalLucroItem } from './ModalLucroItem';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
+import { DadosCalculadoraEnviar } from './CalculadoraOfertaDrawer';
 
 interface MontarPropostaTabProps {
   licitacoes: Licitacao[];
@@ -64,6 +65,8 @@ interface MontarPropostaTabProps {
   onForcarSalvarProposta?: (licId: number) => Promise<boolean>;
   onAtualizarUfLicitacao?: (licId: number, novaUf: string) => void;
   calculadoraFixaAberta?: boolean;
+  dadosCalculadoraRecebidos?: DadosCalculadoraEnviar | null;
+  onConsumirDadosCalculadora?: () => void;
 }
 
 export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
@@ -83,6 +86,8 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   onForcarSalvarProposta,
   onAtualizarUfLicitacao,
   calculadoraFixaAberta = false,
+  dadosCalculadoraRecebidos = null,
+  onConsumirDadosCalculadora,
 }) => {
   const licitacaoAtual = useMemo(() => {
     if (licitacaoSelecionadaId !== null && licitacaoSelecionadaId !== undefined) {
@@ -210,6 +215,45 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
     setMostrarObservacoes(false);
     setMostrarCampoColarMultiplos(false);
   }, [licitacaoAtual?.id]);
+
+  // Recebe dados enviados diretamente da Calculadora de Ofertas
+  useEffect(() => {
+    if (!dadosCalculadoraRecebidos) return;
+
+    const qtd = Math.max(1, Math.round(Number(dadosCalculadoraRecebidos.quantidade) || 1));
+    setQuantidade(qtd);
+
+    if (dadosCalculadoraRecebidos.precoPrefeitura > 0) {
+      const precoArredondado = Math.round(dadosCalculadoraRecebidos.precoPrefeitura * 100) / 100;
+      setValorUnitario(precoArredondado);
+      setValorUnitarioTexto(formatarNumeroPtBr(precoArredondado));
+    }
+
+    const limUn = Math.round((dadosCalculadoraRecebidos.limiteUnidade || 0) * 100) / 100;
+    const limLote = Math.round((dadosCalculadoraRecebidos.limiteLote || 0) * 100) / 100;
+
+    if (limUn > 0) {
+      setLanceMinimo(formatarNumeroPtBr(limUn));
+    } else {
+      setLanceMinimo('');
+    }
+
+    if (limLote > 0) {
+      setLanceLote(formatarNumeroPtBr(limLote));
+      const esperado = Math.round(limUn * qtd * 100) / 100;
+      setLanceLoteManual(limUn <= 0 || Math.abs(limLote - esperado) > 0.02);
+    } else {
+      setLanceLote('');
+      setLanceLoteManual(false);
+    }
+
+    setNotificacao({
+      tipo: 'sucesso',
+      texto: 'Dados da calculadora preenchidos: Quantidade, Valor Unitário, Lance Mínimo e Lance Lote!',
+    });
+
+    onConsumirDadosCalculadora?.();
+  }, [dadosCalculadoraRecebidos?.idEnvio]);
 
   // Forçar salvamento garantido na nuvem e no armazenamento local
   const handleForcarSalvar = async () => {
