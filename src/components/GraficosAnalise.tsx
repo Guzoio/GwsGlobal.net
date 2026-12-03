@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ResumoMensal, ResumoModalidade, ResumoResponsavel, ResumoEstado } from '../utils/geoBrasil';
 import { formatarMoeda } from '../utils/numberToWordsPtBr';
+import { obterEstiloCorResponsavel } from '../utils/responsaveisCores';
 import { BarChart3, PieChart, TrendingUp, Calendar, Layers, User, Award } from 'lucide-react';
 
 interface GraficosAnaliseProps {
@@ -8,6 +9,7 @@ interface GraficosAnaliseProps {
   modalidades: ResumoModalidade[];
   responsaveis: ResumoResponsavel[];
   topEstados: ResumoEstado[];
+  coresResponsaveis?: Record<string, string>;
 }
 
 export const GraficosAnalise: React.FC<GraficosAnaliseProps> = ({
@@ -15,6 +17,7 @@ export const GraficosAnalise: React.FC<GraficosAnaliseProps> = ({
   modalidades,
   responsaveis,
   topEstados,
+  coresResponsaveis = {},
 }) => {
   const [tipoPizza, setTipoPizza] = useState<'estados' | 'modalidades' | 'responsaveis'>('estados');
   const [metricaMensal, setMetricaMensal] = useState<'valores' | 'quantidade'>('valores');
@@ -52,17 +55,16 @@ export const GraficosAnalise: React.FC<GraficosAnaliseProps> = ({
       }));
     }
 
-    // Responsáveis
+    // Responsáveis (usa as cores configuradas de cada pessoa)
     const total = responsaveis.reduce((acc, r) => acc + r.quantidade, 0) || 1;
-    const cores = ['#7c3aed', '#8b5cf6', '#a78bfa', '#c4b5fd', '#ddd6fe'];
-    return responsaveis.map((r, idx) => ({
+    return responsaveis.map((r) => ({
       label: r.responsavel,
       valor: r.quantidade,
       valorSecundario: r.lucroLiquido,
       pct: Math.round((r.quantidade / total) * 100),
-      cor: cores[idx] || '#cbd5e1',
+      cor: obterEstiloCorResponsavel(r.responsavel, coresResponsaveis).swatchHex,
     }));
-  }, [tipoPizza, topEstados, modalidades, responsaveis]);
+  }, [tipoPizza, topEstados, modalidades, responsaveis, coresResponsaveis]);
 
   // Função para gerar arcos do donut SVG
   const slicesDonut = React.useMemo(() => {
@@ -309,9 +311,18 @@ export const GraficosAnalise: React.FC<GraficosAnaliseProps> = ({
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: item.cor }}
                   />
-                  <span className="font-bold text-slate-800 dark:text-white truncate">
-                    {item.label}
-                  </span>
+                  {tipoPizza === 'responsaveis' ? (
+                    <span
+                      style={obterEstiloCorResponsavel(item.label, coresResponsaveis).badgeStyle}
+                      className="gws-resp-badge inline-flex items-center px-2 py-0.5 rounded border text-xs font-bold truncate"
+                    >
+                      {item.label}
+                    </span>
+                  ) : (
+                    <span className="font-bold text-slate-800 dark:text-white truncate">
+                      {item.label}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

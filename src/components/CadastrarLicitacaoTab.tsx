@@ -1,15 +1,24 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { PlusCircle, Building2, Calendar, FileText, User, MapPin, Globe, AlertTriangle } from 'lucide-react';
+import { PlusCircle, Building2, Calendar, FileText, MapPin, Globe, AlertTriangle, Check, Pipette } from 'lucide-react';
 import { ModalidadeLic, Licitacao, PlataformaLicitacao } from '../types';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { encontrarLicitacaoDuplicada } from '../utils/numberToWordsPtBr';
+import {
+  CORES_RESPONSAVEIS,
+  CorResponsavelId,
+  obterCorConfigPorId,
+  obterCorTextoContraste,
+  obterEstiloCorResponsavel,
+  sugerirProximaCorResponsavel,
+} from '../utils/responsaveisCores';
 
 interface CadastrarLicitacaoTabProps {
   licitacoes?: Licitacao[];
   onCadastrar: (novaLic: Omit<Licitacao, 'id'>) => number | undefined | void;
   onSucesso?: (idCriado: number) => void;
   responsaveis?: string[];
-  onAdicionarResponsavel?: (nome: string) => boolean;
+  coresResponsaveis?: Record<string, string>;
+  onAdicionarResponsavel?: (nome: string, corId?: CorResponsavelId) => boolean;
 }
 
 const MODALIDADES: ModalidadeLic[] = [
@@ -25,6 +34,7 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
   onCadastrar,
   onSucesso,
   responsaveis = ['Gustavo', 'Victor'],
+  coresResponsaveis = {},
   onAdicionarResponsavel,
 }) => {
   const dataHojePadrao = new Date().toLocaleDateString('pt-BR');
@@ -41,6 +51,9 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
   );
   const [isModoOutro, setIsModoOutro] = useState(false);
   const [responsavelCustom, setResponsavelCustom] = useState('');
+  const [corNovoResponsavel, setCorNovoResponsavel] = useState<CorResponsavelId>(() =>
+    sugerirProximaCorResponsavel(responsaveis, coresResponsaveis)
+  );
   const [erro, setErro] = useState('');
 
   // Sincroniza se a lista de responsáveis for atualizada externamente
@@ -84,7 +97,7 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
       }
       responsavelFinal = nomeDigitado;
       if (onAdicionarResponsavel) {
-        onAdicionarResponsavel(nomeDigitado);
+        onAdicionarResponsavel(nomeDigitado, corNovoResponsavel);
       }
     }
 
@@ -306,6 +319,7 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
               <div className="flex flex-wrap items-center gap-1.5">
                 {responsaveis.map(resp => {
                   const selecionado = !isModoOutro && responsavelSelecionado === resp;
+                  const estiloCor = obterEstiloCorResponsavel(resp, coresResponsaveis);
                   return (
                     <button
                       key={resp}
@@ -314,13 +328,23 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
                         setIsModoOutro(false);
                         setResponsavelSelecionado(resp);
                       }}
-                      className={`py-1.5 px-3 text-xs font-semibold rounded-md border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      style={
                         selecionado
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          ? {
+                              backgroundColor: estiloCor.swatchHex,
+                              borderColor: estiloCor.swatchHex,
+                              color: obterCorTextoContraste(estiloCor.swatchHex),
+                            }
+                          : estiloCor.badgeStyle
+                      }
+                      className={`py-1.5 px-3 text-xs font-semibold rounded-md border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        selecionado ? 'ring-2 ring-offset-1 ring-slate-400/50 dark:ring-offset-slate-900' : 'gws-resp-badge hover:opacity-90'
                       }`}
                     >
-                      <User className="w-3.5 h-3.5" />
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 border border-white/70"
+                        style={{ backgroundColor: estiloCor.swatchHex }}
+                      />
                       {resp}
                     </button>
                   );
@@ -328,7 +352,10 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setIsModoOutro(true)}
+                  onClick={() => {
+                    setCorNovoResponsavel(sugerirProximaCorResponsavel(responsaveis, coresResponsaveis));
+                    setIsModoOutro(true);
+                  }}
                   className={`py-1.5 px-3 text-xs font-semibold rounded-md border flex items-center gap-1 transition-colors cursor-pointer ${
                     isModoOutro
                       ? 'bg-[#0F2C59] text-white border-[#0F2C59] dark:bg-blue-600 dark:border-blue-600'
@@ -340,7 +367,7 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
               </div>
 
               {isModoOutro && (
-                <div className="mt-2">
+                <div className="mt-2 space-y-2 p-2.5 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                   <input
                     type="text"
                     required
@@ -348,8 +375,46 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
                     value={responsavelCustom}
                     onChange={e => setResponsavelCustom(e.target.value)}
                     placeholder="Digite o nome do novo responsável..."
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 transition-colors"
+                    className="w-full px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 transition-colors"
                   />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                      Cor:
+                    </span>
+                    {CORES_RESPONSAVEIS.map(cor => {
+                      const corConfig = obterCorConfigPorId(corNovoResponsavel);
+                      const selecionada = corConfig.swatchHex.toUpperCase() === cor.swatchHex.toUpperCase();
+                      return (
+                        <button
+                          key={cor.id}
+                          type="button"
+                          onClick={() => setCorNovoResponsavel(cor.id)}
+                          title={cor.label}
+                          style={{ backgroundColor: cor.swatchHex }}
+                          className={`w-5 h-5 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                            selecionada
+                              ? 'ring-2 ring-offset-1 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 scale-110'
+                              : 'opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          {selecionada && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                    <label
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer transition-colors ml-1"
+                      title="Abrir quadro de cor personalizado"
+                    >
+                      <input
+                        type="color"
+                        value={obterCorConfigPorId(corNovoResponsavel).swatchHex}
+                        onChange={e => setCorNovoResponsavel(e.target.value)}
+                        className="w-4.5 h-4.5 p-0 border-0 rounded cursor-pointer bg-transparent shrink-0"
+                        aria-label="Quadro de cor personalizado"
+                      />
+                      <Pipette className="w-3 h-3 text-slate-500 dark:text-slate-300" />
+                    </label>
+                  </div>
                 </div>
               )}
             </div>

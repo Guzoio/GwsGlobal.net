@@ -452,6 +452,7 @@ export function salvarPapelTimbradoConfig(config: PapelTimbradoConfig): void {
 }
 
 const RESPONSAVEIS_KEY = 'responsaveis_licitacoes_db_v1';
+const RESPONSAVEIS_CORES_KEY = 'responsaveis_cores_db_v1';
 
 export function obterResponsaveis(): string[] {
   try {
@@ -477,6 +478,32 @@ export function salvarResponsaveis(responsaveis: string[]): void {
     localStorage.setItem(RESPONSAVEIS_KEY, JSON.stringify(responsaveis));
   } catch (err) {
     console.warn('Aviso ao salvar responsáveis no storage:', err);
+  }
+}
+
+export function obterCoresResponsaveis(): Record<string, string> {
+  const padrao: Record<string, string> = {
+    gustavo: 'azul',
+    victor: 'verde',
+  };
+  try {
+    const raw = localStorage.getItem(RESPONSAVEIS_CORES_KEY);
+    if (!raw) return padrao;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ...padrao, ...parsed };
+    }
+    return padrao;
+  } catch {
+    return padrao;
+  }
+}
+
+export function salvarCoresResponsaveis(cores: Record<string, string>): void {
+  try {
+    localStorage.setItem(RESPONSAVEIS_CORES_KEY, JSON.stringify(cores));
+  } catch (err) {
+    console.warn('Aviso ao salvar cores dos responsáveis no storage:', err);
   }
 }
 

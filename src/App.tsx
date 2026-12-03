@@ -19,6 +19,7 @@ import { ModalExequibilidade } from './components/ModalExequibilidade';
 import { ModalAssinadorDocumentos } from './components/ModalAssinadorDocumentos';
 import { ModalNovasDeclaracoes } from './components/ModalNovasDeclaracoes';
 import { ModalConsoleCmd } from './components/ModalConsoleCmd';
+import { ModalGerenciarResponsaveis } from './components/ModalGerenciarResponsaveis';
 import { TipoNovaDeclaracao } from './utils/novasDeclaracoesPdf';
 import { ContatosTab } from './components/ContatosTab';
 import { AnaliseTab } from './components/AnaliseTab';
@@ -42,6 +43,8 @@ import {
   salvarPapelTimbradoConfig,
   obterResponsaveis,
   salvarResponsaveis,
+  obterCoresResponsaveis,
+  salvarCoresResponsaveis,
   obterAcessoConfig,
   salvarAcessoConfig,
   salvarTrocaIdHistorico,
@@ -66,6 +69,11 @@ import { gerarArquivoPdf, baixarBlobPdf } from './utils/pdfGenerator';
 import { converterParaFormatoInputDate, compararLicitacoesPorDataCadastroDesc, encontrarLicitacaoDuplicada } from './utils/numberToWordsPtBr';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { obterTema, aplicarTema, alternarTema, ThemeMode } from './utils/theme';
+import {
+  CorResponsavelId,
+  normalizarChaveResponsavel,
+  sugerirProximaCorResponsavel,
+} from './utils/responsaveisCores';
 import {
   ouvirLicitacoesNuvem,
   ouvirItensNuvem,
@@ -96,6 +104,9 @@ export default function App() {
   const [licitacoes, setLicitacoes] = useState<Licitacao[]>([]);
   const [itens, setItens] = useState<ItemLicitacao[]>([]);
   const [responsaveis, setResponsaveis] = useState<string[]>(() => obterResponsaveis());
+  const [coresResponsaveis, setCoresResponsaveis] = useState<Record<string, string>>(() =>
+    obterCoresResponsaveis()
+  );
   const [contatos, setContatos] = useState<ContatoPrefeitura[]>(() => obterContatosLocal());
   const [cobrancas, setCobrancas] = useState<Cobranca[]>(() => obterCobrancasLocal());
   const [cobrancaDestaqueId, setCobrancaDestaqueId] = useState<string | null>(null);
@@ -261,6 +272,7 @@ export default function App() {
   const [modalNovasDeclaracoesAberto, setModalNovasDeclaracoesAberto] = useState<boolean>(false);
   const [tipoNovaDeclaracaoAtiva, setTipoNovaDeclaracaoAtiva] = useState<TipoNovaDeclaracao>('me_epp');
   const [consoleCmdAberto, setConsoleCmdAberto] = useState<boolean>(false);
+  const [modalResponsaveisAberto, setModalResponsaveisAberto] = useState<boolean>(false);
   const [toast, setToast] = useState<{ tipo: 'sucesso' | 'erro'; mensagem: string } | null>(null);
   const [statusNuvem, setStatusNuvem] = useState<'conectando' | 'conectado' | 'desconectado'>('conectando');
   const [tema, setTema] = useState<ThemeMode>(() => obterTema());
@@ -308,6 +320,7 @@ export default function App() {
     const its = obterItens();
     const timb = obterPapelTimbradoConfig();
     const resps = obterResponsaveis();
+    const coresResps = obterCoresResponsaveis();
     const acesso = obterAcessoConfig();
     const cts = obterContatosLocal();
     const cobs = obterCobrancasLocal();
@@ -315,6 +328,7 @@ export default function App() {
     setItens(its);
     setTimbradoConfig(timb);
     setResponsaveis(resps);
+    setCoresResponsaveis(coresResps);
     setAcessoConfig(acesso);
     setContatos(cts);
     setCobrancas(cobs);
@@ -340,8 +354,28 @@ export default function App() {
     });
   }, []);
 
-  // Sincronização em tempo real 100% direta com Firebase Firestore (Blaze - sem limites diários)
+  // Sincronização em tempo real do documento único de credenciais de acesso
   useEffect(() => {
+    const unsubSeguranca = ouvirAcessoConfigNuvem(
+      (acessoNuvem) => {
+        if (acessoNuvem && acessoNuvem.usuarioId && acessoNuvem.senhaHash) {
+          setAcessoConfig(acessoNuvem);
+          salvarAcessoConfig(acessoNuvem);
+        }
+      },
+      () => {
+        setStatusNuvem('desconectado');
+      }
+    );
+    return () => {
+      unsubSeguranca();
+    };
+  }, []);
+
+  // Sincronização em tempo real das coleções operacionais apenas após autenticação
+  useEffect(() => {
+    if (!autenticado) return;
+
     setStatusNuvem('conectando');
 
     const onFirestoreError = () => {
@@ -381,20 +415,15 @@ export default function App() {
     );
 
     const unsubResponsaveis = ouvirResponsaveisNuvem(
-      (respsNuvem) => {
+      (respsNuvem, coresNuvem) => {
         if (respsNuvem && respsNuvem.length > 0) {
           setResponsaveis(respsNuvem);
           salvarResponsaveis(respsNuvem);
         }
-      },
-      onFirestoreError
-    );
-
-    const unsubSeguranca = ouvirAcessoConfigNuvem(
-      (acessoNuvem) => {
-        if (acessoNuvem && acessoNuvem.usuarioId && acessoNuvem.senhaHash) {
-          setAcessoConfig(acessoNuvem);
-          salvarAcessoConfig(acessoNuvem);
+        if (coresNuvem) {
+          const mescladas = { gustavo: 'azul', victor: 'verde', ...coresNuvem };
+          setCoresResponsaveis(mescladas);
+          salvarCoresResponsaveis(mescladas);
         }
       },
       onFirestoreError
@@ -421,11 +450,10 @@ export default function App() {
       unsubItens();
       unsubTimbrado();
       unsubResponsaveis();
-      unsubSeguranca();
       unsubContatos();
       unsubCobrancas();
     };
-  }, []);
+  }, [autenticado]);
 
   const handleSalvarContato = async (contato: ContatoPrefeitura) => {
     setContatos(prev => {
@@ -521,23 +549,44 @@ export default function App() {
     }
   };
 
-  // Gerenciamento de Responsáveis (Adicionar e Excluir)
-  const handleAdicionarResponsavel = (novoNome: string): boolean => {
+  // Gerenciamento de Responsáveis e Cores (Adicionar, Alterar Cor e Excluir)
+  const handleAdicionarResponsavel = (novoNome: string, corId?: CorResponsavelId): boolean => {
     const nomeLimpo = novoNome.trim();
     if (!nomeLimpo) return false;
-    
+
     const jaExiste = responsaveis.some(r => r.toLowerCase() === nomeLimpo.toLowerCase());
     if (jaExiste) {
       mostrarToast(`O responsável "${nomeLimpo}" já está na lista.`, 'erro');
       return false;
     }
 
+    const corEscolhida = corId || sugerirProximaCorResponsavel(responsaveis, coresResponsaveis);
     const novaLista = [...responsaveis, nomeLimpo];
+    const novasCores = {
+      ...coresResponsaveis,
+      [normalizarChaveResponsavel(nomeLimpo)]: corEscolhida,
+    };
+
     setResponsaveis(novaLista);
+    setCoresResponsaveis(novasCores);
     salvarResponsaveis(novaLista);
-    salvarResponsaveisNuvem(novaLista).catch(() => {});
+    salvarCoresResponsaveis(novasCores);
+    salvarResponsaveisNuvem(novaLista, novasCores).catch(() => {});
     mostrarToast(`Responsável "${nomeLimpo}" adicionado com sucesso!`);
     return true;
+  };
+
+  const handleAtualizarCorResponsavel = (nome: string, corId: CorResponsavelId) => {
+    const chave = normalizarChaveResponsavel(nome);
+    if (!chave) return;
+    const novasCores = {
+      ...coresResponsaveis,
+      [chave]: corId,
+    };
+    setCoresResponsaveis(novasCores);
+    salvarCoresResponsaveis(novasCores);
+    salvarResponsaveisNuvem(responsaveis, novasCores).catch(() => {});
+    mostrarToast(`Cor de "${nome}" atualizada!`);
   };
 
   const handleExcluirResponsavel = (nomeParaExcluir: string, transferirPara?: string) => {
@@ -547,9 +596,15 @@ export default function App() {
     }
 
     const novaLista = responsaveis.filter(r => r !== nomeParaExcluir);
+    const novasCores = { ...coresResponsaveis };
+    delete novasCores[normalizarChaveResponsavel(nomeParaExcluir)];
+    delete novasCores[nomeParaExcluir];
+
     setResponsaveis(novaLista);
+    setCoresResponsaveis(novasCores);
     salvarResponsaveis(novaLista);
-    salvarResponsaveisNuvem(novaLista).catch(() => {});
+    salvarCoresResponsaveis(novasCores);
+    salvarResponsaveisNuvem(novaLista, novasCores).catch(() => {});
 
     const destino = transferirPara || novaLista[0] || 'Gustavo';
     let alteradas = 0;
@@ -586,7 +641,7 @@ export default function App() {
       const novaLista = [...responsaveis, novoResponsavel];
       setResponsaveis(novaLista);
       salvarResponsaveis(novaLista);
-      salvarResponsaveisNuvem(novaLista).catch(() => {});
+      salvarResponsaveisNuvem(novaLista, coresResponsaveis).catch(() => {});
     }
     const nowIso = new Date().toISOString();
     const atualizadas = licitacoes.map(l => {
@@ -1333,6 +1388,18 @@ export default function App() {
         onSalvarAcesso={handleSalvarAcesso}
       />
 
+      {/* Modal de Gerenciamento de Responsáveis e Cores (Quem Fez) */}
+      <ModalGerenciarResponsaveis
+        aberto={modalResponsaveisAberto}
+        onFechar={() => setModalResponsaveisAberto(false)}
+        responsaveis={responsaveis}
+        coresResponsaveis={coresResponsaveis}
+        licitacoes={licitacoes}
+        onAdicionarResponsavel={handleAdicionarResponsavel}
+        onAtualizarCorResponsavel={handleAtualizarCorResponsavel}
+        onExcluirResponsavel={handleExcluirResponsavel}
+      />
+
       {/* Modal de Declaração Unificada (Lei 14.133/2021) */}
       <ModalDeclaracaoUnificada
         aberto={modalDeclaracaoAberto}
@@ -1456,6 +1523,10 @@ export default function App() {
             setSegurancaModalAberto(true);
             setSidebarMobileAberta(false);
           }}
+          onAbrirResponsaveis={() => {
+            setModalResponsaveisAberto(true);
+            setSidebarMobileAberta(false);
+          }}
           onAbrirConsoleCmd={() => {
             setConsoleCmdAberto(true);
             setSidebarMobileAberta(false);
@@ -1476,10 +1547,12 @@ export default function App() {
             licitacoes={licitacoes}
             itens={itens}
             responsaveis={responsaveis}
+            coresResponsaveis={coresResponsaveis}
             timbradoConfig={timbradoConfig}
             onAdicionarResponsavel={handleAdicionarResponsavel}
             onExcluirResponsavel={handleExcluirResponsavel}
             onAtualizarResponsavel={handleAtualizarResponsavel}
+            onAbrirGerenciarResponsaveis={() => setModalResponsaveisAberto(true)}
             onExcluirLicitacao={handleExcluirLicitacao}
             onSelecionarLicitacao={id => {
               navegarPara('montar', id);
@@ -1530,6 +1603,8 @@ export default function App() {
             licitacoes={licitacoes}
             itens={itens}
             contatos={contatos}
+            responsaveis={responsaveis}
+            coresResponsaveis={coresResponsaveis}
             onSelecionarLicitacao={setLicitacaoSelecionadaId}
             onNavegarPara={aba => navegarPara(aba)}
           />
@@ -1539,6 +1614,7 @@ export default function App() {
           <CadastrarLicitacaoTab
             licitacoes={licitacoes}
             responsaveis={responsaveis}
+            coresResponsaveis={coresResponsaveis}
             onAdicionarResponsavel={handleAdicionarResponsavel}
             onCadastrar={handleCadastrarLicitacao}
           />

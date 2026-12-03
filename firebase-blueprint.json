@@ -145,13 +145,18 @@
     },
     "ListaResponsaveis": {
       "title": "ListaResponsaveis",
-      "description": "Lista de responsáveis pelas licitações",
+      "description": "Lista de responsáveis pelas licitações e mapa de cores",
       "type": "object",
       "properties": {
         "nomes": {
           "type": "string",
           "maxLength": 5000,
           "description": "Nomes dos responsáveis em JSON string"
+        },
+        "cores": {
+          "type": "string",
+          "maxLength": 5000,
+          "description": "Mapa de cores dos responsáveis em JSON string"
         },
         "updatedAt": { "type": "string", "maxLength": 100 }
       },

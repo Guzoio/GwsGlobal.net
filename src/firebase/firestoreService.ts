@@ -9,7 +9,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './config';
+import { db, handleFirestoreError, handleFirestoreListenerError, OperationType } from './config';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig, AcessoConfig, ContatoPrefeitura, Cobranca } from '../types';
 import { compararLicitacoesPorDataCadastroDesc } from '../utils/numberToWordsPtBr';
 
@@ -72,7 +72,7 @@ export function ouvirLicitacoesNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, LICITACOES_COL);
+      handleFirestoreListenerError(error, OperationType.GET, LICITACOES_COL);
     }
   );
 }
@@ -121,7 +121,7 @@ export function ouvirItensNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, ITENS_COL);
+      handleFirestoreListenerError(error, OperationType.GET, ITENS_COL);
     }
   );
 }
@@ -183,14 +183,14 @@ export function ouvirPapelTimbradoNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, path);
+      handleFirestoreListenerError(error, OperationType.GET, path);
     }
   );
 }
 
-// Ouvir lista de responsáveis em tempo real
+// Ouvir lista de responsáveis e suas cores em tempo real
 export function ouvirResponsaveisNuvem(
-  onUpdate: (responsaveis: string[]) => void,
+  onUpdate: (responsaveis: string[], cores?: Record<string, string>) => void,
   onError?: (err: any) => void
 ): () => void {
   const path = `${CONFIG_COL}/lista_responsaveis`;
@@ -200,19 +200,29 @@ export function ouvirResponsaveisNuvem(
     (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
+        let coresParsed: Record<string, string> | undefined = undefined;
+        if (data && typeof data.cores === 'string') {
+          try {
+            const c = JSON.parse(data.cores);
+            if (c && typeof c === 'object' && !Array.isArray(c)) {
+              coresParsed = c;
+            }
+          } catch {}
+        }
+
         if (data && typeof data.nomes === 'string') {
           try {
             const parsed = JSON.parse(data.nomes);
-            if (Array.isArray(parsed)) onUpdate(parsed);
+            if (Array.isArray(parsed)) onUpdate(parsed, coresParsed);
           } catch {
-            onUpdate(data.nomes.split(',').map((s: string) => s.trim()));
+            onUpdate(data.nomes.split(',').map((s: string) => s.trim()), coresParsed);
           }
         }
       }
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, path);
+      handleFirestoreListenerError(error, OperationType.GET, path);
     }
   );
 }
@@ -396,14 +406,21 @@ export async function salvarPapelTimbradoNuvem(config: PapelTimbradoConfig): Pro
   }
 }
 
-// Salvar lista de responsáveis
-export async function salvarResponsaveisNuvem(responsaveis: string[]): Promise<void> {
+// Salvar lista de responsáveis e mapa de cores
+export async function salvarResponsaveisNuvem(
+  responsaveis: string[],
+  cores?: Record<string, string>
+): Promise<void> {
   const path = `${CONFIG_COL}/lista_responsaveis`;
   try {
-    await setDoc(doc(db, CONFIG_COL, 'lista_responsaveis'), {
+    const payload: Record<string, string> = {
       nomes: JSON.stringify(responsaveis),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    if (cores) {
+      payload.cores = JSON.stringify(cores);
+    }
+    await setDoc(doc(db, CONFIG_COL, 'lista_responsaveis'), payload, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -432,7 +449,7 @@ export function ouvirAcessoConfigNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, path);
+      handleFirestoreListenerError(error, OperationType.GET, path);
     }
   );
 }
@@ -494,7 +511,7 @@ export function ouvirContatosNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, CONTATOS_COL);
+      handleFirestoreListenerError(error, OperationType.GET, CONTATOS_COL);
     }
   );
 }
@@ -598,7 +615,7 @@ export function ouvirCobrancasNuvem(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.GET, COBRANCAS_COL);
+      handleFirestoreListenerError(error, OperationType.GET, COBRANCAS_COL);
     }
   );
 }

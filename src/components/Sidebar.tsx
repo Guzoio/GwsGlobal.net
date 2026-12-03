@@ -42,6 +42,7 @@ interface SidebarProps {
   onAbrirExequibilidade?: () => void;
   onAbrirAssinador?: () => void;
   onAbrirSeguranca?: () => void;
+  onAbrirResponsaveis?: () => void;
   onAbrirConsoleCmd?: () => void;
   abertaMobile: boolean;
   onFecharMobile: () => void;
@@ -63,6 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAbrirExequibilidade,
   onAbrirAssinador,
   onAbrirSeguranca,
+  onAbrirResponsaveis,
   onAbrirConsoleCmd,
   abertaMobile,
   onFecharMobile,
@@ -593,6 +595,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </div>
                       <span className={`text-[10px] ${abaAtiva === 'timbrado' ? 'text-blue-100' : 'text-slate-400 dark:text-slate-400'}`}>
                         Cabeçalho/Rodapé
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAbrirResponsaveis?.();
+                        onFecharMobile();
+                      }}
+                      className="w-full group flex items-center justify-between px-2.5 py-2 text-xs font-medium rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer text-left"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span className="truncate font-medium">Responsáveis & Cores</span>
+                      </div>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/15 text-blue-800 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/20 shrink-0">
+                        Quem Fez
                       </span>
                     </button>
 

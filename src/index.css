@@ -317,3 +317,27 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 .gws-ticker-container:hover .gws-ticker-track {
   animation-play-state: paused;
 }
+
+/* Badges e seletores dinâmicos da coluna Quem Fez (suporta presets suaves e hex do quadro de cores) */
+.gws-resp-badge {
+  background-color: var(--resp-bg-light, #eef2ff);
+  border-color: var(--resp-border-light, #c7d2fe);
+  color: var(--resp-text-light, #1e293b);
+}
+
+html.dark .gws-resp-badge {
+  background-color: var(--resp-bg-dark, rgba(59, 130, 246, 0.2));
+  border-color: var(--resp-border-dark, rgba(96, 165, 250, 0.45));
+  color: var(--resp-text-dark, #e2e8f0);
+}
+
+select option.gws-resp-option {
+  color: var(--resp-text-light, inherit);
+  font-weight: 600;
+}
+
+html.dark select option.gws-resp-option {
+  background-color: #0b1120;
+  color: var(--resp-text-dark, #f8fafc);
+}
+

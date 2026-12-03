@@ -4,7 +4,9 @@ import { compilarAnalises, ResumoEstado, ESTADOS_BRASIL_OPCOES, detectarEstado }
 import { MapaBrasilInterativo } from './MapaBrasilInterativo';
 import { GraficosAnalise } from './GraficosAnalise';
 import { ResumoExecutivoAnalise } from './ResumoExecutivoAnalise';
+import { PerformanceResponsaveis } from './PerformanceResponsaveis';
 import { formatarMoeda } from '../utils/numberToWordsPtBr';
+import { obterEstiloCorResponsavel } from '../utils/responsaveisCores';
 import {
   BarChart3,
   TrendingUp,
@@ -20,12 +22,15 @@ import {
   ArrowUpRight,
   Percent,
   Layers,
+  Trophy,
 } from 'lucide-react';
 
 interface AnaliseTabProps {
   licitacoes: Licitacao[];
   itens: ItemLicitacao[];
   contatos: ContatoPrefeitura[];
+  responsaveis?: string[];
+  coresResponsaveis?: Record<string, string>;
   onSelecionarLicitacao?: (id: number) => void;
   onNavegarPara?: (aba: string) => void;
 }
@@ -34,11 +39,14 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
   licitacoes,
   itens,
   contatos,
+  responsaveis = [],
+  coresResponsaveis = {},
   onSelecionarLicitacao,
   onNavegarPara,
 }) => {
-  const [subAba, setSubAba] = useState<'geral' | 'resumo_executivo'>('geral');
+  const [subAba, setSubAba] = useState<'geral' | 'resumo_executivo' | 'performance'>('geral');
   const [estadoFiltro, setEstadoFiltro] = useState<string | null>(null);
+  const [responsavelFiltro, setResponsavelFiltro] = useState<string | null>(null);
   const [buscaTabela, setBuscaTabela] = useState('');
 
   // Compila todas as métricas geográficas, financeiras e temporais
@@ -46,23 +54,36 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
     return compilarAnalises(licitacoes, itens, contatos);
   }, [licitacoes, itens, contatos]);
 
-  // Compila métricas para o Resumo Executivo respeitando o filtro de UF quando ativo
-  const analisesResumo = useMemo(() => {
-    if (!estadoFiltro) return analises;
-    const licitacoesDoEstado = licitacoes.filter(l => {
+  // Licitações filtradas pelo estado selecionado (usado no Resumo Executivo e na Performance por Responsável)
+  const licitacoesDoEstado = useMemo(() => {
+    if (!estadoFiltro) return licitacoes;
+    return licitacoes.filter(l => {
       const ufLic = l.uf || detectarEstado(l.orgao, contatos);
       return ufLic === estadoFiltro;
     });
-    return compilarAnalises(licitacoesDoEstado, itens, contatos);
-  }, [estadoFiltro, analises, licitacoes, itens, contatos]);
+  }, [estadoFiltro, licitacoes, contatos]);
 
-  // Licitações filtradas pelo estado selecionado no mapa ou na busca
+  // Compila métricas para o Resumo Executivo respeitando o filtro de UF quando ativo
+  const analisesResumo = useMemo(() => {
+    if (!estadoFiltro) return analises;
+    return compilarAnalises(licitacoesDoEstado, itens, contatos);
+  }, [estadoFiltro, analises, licitacoesDoEstado, itens, contatos]);
+
+  // Licitações filtradas pelo estado selecionado no mapa, responsável ou busca
   const licitacoesFiltradas = useMemo(() => {
     return licitacoes.filter(l => {
       // Filtro de estado
       if (estadoFiltro) {
         const ufLic = l.uf || detectarEstado(l.orgao, contatos);
         if (ufLic !== estadoFiltro) {
+          return false;
+        }
+      }
+
+      // Filtro por responsável clicado nos cards de performance
+      if (responsavelFiltro) {
+        const respLic = (l.responsavel || 'Não informado').trim().toLowerCase();
+        if (respLic !== responsavelFiltro.trim().toLowerCase()) {
           return false;
         }
       }
@@ -79,7 +100,7 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
 
       return true;
     });
-  }, [licitacoes, estadoFiltro, buscaTabela, contatos]);
+  }, [licitacoes, estadoFiltro, responsavelFiltro, buscaTabela, contatos]);
 
   // Informações do estado selecionado
   const infoEstadoSelecionado = useMemo(() => {
@@ -145,6 +166,20 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
               <TrendingUp className="w-3.5 h-3.5" />
               <span>Resumo Executivo</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subAba === 'performance'}
+              onClick={() => setSubAba('performance')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                subAba === 'performance'
+                  ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>Performance</span>
+            </button>
           </div>
 
           {estadoFiltro && (
@@ -177,6 +212,22 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
           }
           onLimparFiltroEstado={() => setEstadoFiltro(null)}
         />
+      ) : subAba === 'performance' ? (
+        <div className="space-y-5">
+          <PerformanceResponsaveis
+            licitacoes={licitacoesDoEstado}
+            itens={itens}
+            responsaveisCadastrados={responsaveis}
+            coresResponsaveis={coresResponsaveis}
+            estadoFiltroLabel={
+              estadoFiltro
+                ? `${infoEstadoSelecionado?.nome || estadoFiltro} (${estadoFiltro})`
+                : null
+            }
+            responsavelSelecionadoFiltro={responsavelFiltro}
+            onSelecionarResponsavelFiltro={setResponsavelFiltro}
+          />
+        </div>
       ) : (
         <>
       {/* Cards de Métricas Principais (KPIs) */}
@@ -404,9 +455,13 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
         modalidades={analises.modalidades}
         responsaveis={analises.responsaveis}
         topEstados={analises.estadosMaisAtendidos}
+        coresResponsaveis={coresResponsaveis}
       />
+        </>
+      )}
 
-      {/* Tabela de Licitações & Órgãos Filtrados com Detalhamento de Lucro */}
+      {/* Tabela de Licitações & Órgãos Filtrados com Detalhamento (exibida em Visão Geral e Performance) */}
+      {subAba !== 'resumo_executivo' && (
       <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         {/* Topo da Tabela com Barra de Pesquisa */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -415,10 +470,22 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
               <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <span>Detalhamento dos Processos & Prefeituras</span>
             </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {estadoFiltro
-                ? `Mostrando processos de ${infoEstadoSelecionado?.nome} (${licitacoesFiltradas.length} encontrados)`
-                : `Todos os processos cadastrados no sistema (${licitacoesFiltradas.length} encontrados)`}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
+              <span>
+                {estadoFiltro
+                  ? `Mostrando processos de ${infoEstadoSelecionado?.nome} (${licitacoesFiltradas.length} encontrados)`
+                  : `Todos os processos cadastrados no sistema (${licitacoesFiltradas.length} encontrados)`}
+              </span>
+              {responsavelFiltro && (
+                <button
+                  type="button"
+                  onClick={() => setResponsavelFiltro(null)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-semibold cursor-pointer"
+                >
+                  <span>Resp.: {responsavelFiltro}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </p>
           </div>
 
@@ -476,8 +543,13 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
                       <td className="py-3 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {lic.data_cadastro}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-300">
-                        {lic.responsavel}
+                      <td className="py-3 px-4">
+                        <span
+                          style={obterEstiloCorResponsavel(lic.responsavel || 'Gustavo', coresResponsaveis).badgeStyle}
+                          className="gws-resp-badge inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-semibold"
+                        >
+                          {lic.responsavel || 'Não informado'}
+                        </span>
                       </td>
                       <td className="py-3 px-4">
                         {lic.homologada ? (
@@ -515,7 +587,6 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
           </table>
         </div>
       </div>
-        </>
       )}
     </div>
   );

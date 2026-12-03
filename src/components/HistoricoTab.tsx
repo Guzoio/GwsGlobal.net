@@ -40,6 +40,7 @@ import {
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig, PlataformaLicitacao } from '../types';
 import { formatarMoeda, compararLicitacoesPorDataCadastroDesc } from '../utils/numberToWordsPtBr';
 import { obterPapelTimbradoConfig } from '../utils/storage';
+import { obterEstiloCorResponsavel } from '../utils/responsaveisCores';
 import { ModalDeclaracaoUnificada } from './ModalDeclaracaoUnificada';
 
 const HISTORICO_FILTROS_SESSION_KEY = 'gws_historico_filtros_sessao';
@@ -88,10 +89,12 @@ interface HistoricoTabProps {
   licitacoes: Licitacao[];
   itens: ItemLicitacao[];
   responsaveis: string[];
+  coresResponsaveis?: Record<string, string>;
   timbradoConfig?: PapelTimbradoConfig;
   onAdicionarResponsavel: (nome: string) => boolean;
   onExcluirResponsavel: (nome: string, transferirPara?: string) => void;
   onAtualizarResponsavel: (id: number, novoResponsavel: string) => void;
+  onAbrirGerenciarResponsaveis?: () => void;
   onExcluirLicitacao: (id: number) => void;
   onSelecionarLicitacao: (id: number) => void;
   onNovaLicitacao: () => void;
@@ -113,10 +116,12 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
   licitacoes,
   itens,
   responsaveis,
+  coresResponsaveis = {},
   timbradoConfig,
   onAdicionarResponsavel,
   onExcluirResponsavel,
   onAtualizarResponsavel,
+  onAbrirGerenciarResponsaveis,
   onExcluirLicitacao,
   onSelecionarLicitacao,
   onNovaLicitacao,
@@ -200,12 +205,6 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
   // Modal de Declaração Unificada (Lei 14.133/2021)
   const [modalDeclaracaoAberto, setModalDeclaracaoAberto] = useState(false);
   const [licParaDeclaracao, setLicParaDeclaracao] = useState<Licitacao | null>(null);
-
-  // Modal para Gerenciar/Excluir Responsáveis
-  const [modalGerenciarAberto, setModalGerenciarAberto] = useState(false);
-  const [novoNomeModal, setNovoNomeModal] = useState('');
-  const [responsavelParaExcluir, setResponsavelParaExcluir] = useState<string | null>(null);
-  const [destinoTransferencia, setDestinoTransferencia] = useState<string>('');
 
   // Lista unificada de responsáveis conhecidos (da config + das licitações existentes)
   const listaCompletaResponsaveis = useMemo(() => {
@@ -376,28 +375,6 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
       ehLucroPositivo: totalLucroLiquido >= 0,
     };
   }, [itensDoFiltro]);
-
-  // Handlers do Modal de Gerenciamento
-  const handleAdicionarNoModal = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!novoNomeModal.trim()) return;
-    const ok = onAdicionarResponsavel(novoNomeModal.trim());
-    if (ok) {
-      setNovoNomeModal('');
-    }
-  };
-
-  const iniciarExclusaoResponsavel = (nome: string) => {
-    setResponsavelParaExcluir(nome);
-    const outros = responsaveis.filter(r => r !== nome);
-    setDestinoTransferencia(outros[0] || 'Gustavo');
-  };
-
-  const confirmarExclusaoResponsavel = () => {
-    if (!responsavelParaExcluir) return;
-    onExcluirResponsavel(responsavelParaExcluir, destinoTransferencia);
-    setResponsavelParaExcluir(null);
-  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -652,31 +629,60 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
           </div>
 
           {/* Seletor de Quem Fez */}
-          <div className="relative w-full sm:w-52">
-            <User className="w-4 h-4 text-blue-600 dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={filtroResponsavel}
-              onChange={e => {
-                const val = e.target.value;
-                if (val === '__GERENCIAR__') {
-                  setModalGerenciarAberto(true);
-                } else {
-                  setFiltroResponsavel(val);
-                }
-              }}
-              className="w-full pl-9 pr-8 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 cursor-pointer appearance-none"
-              title="Filtrar por quem fez a licitação"
-            >
-              <option value="Todos">👤 Quem fez: Todos</option>
-              {listaCompletaResponsaveis.map(resp => (
-                <option key={resp} value={resp}>
-                  👤 {resp} ({contagemPorResponsavel[resp] || 0})
-                </option>
-              ))}
-              <option value="__GERENCIAR__">⚙️ Gerenciar / Excluir nomes...</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+          {(() => {
+            const filtroEhPessoa =
+              filtroResponsavel !== 'Todos' && filtroResponsavel !== '__GERENCIAR__';
+            const estiloFiltroResp = filtroEhPessoa
+              ? obterEstiloCorResponsavel(filtroResponsavel, coresResponsaveis)
+              : null;
+
+            return (
+              <div className="relative w-full sm:w-52">
+                <User
+                  className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                    estiloFiltroResp ? '' : 'text-blue-600 dark:text-blue-400'
+                  }`}
+                  style={estiloFiltroResp ? { color: estiloFiltroResp.swatchHex } : undefined}
+                />
+                <select
+                  value={filtroResponsavel}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === '__GERENCIAR__') {
+                      onAbrirGerenciarResponsaveis?.();
+                    } else {
+                      setFiltroResponsavel(val);
+                    }
+                  }}
+                  style={estiloFiltroResp ? estiloFiltroResp.badgeStyle : undefined}
+                  className={`w-full pl-9 pr-8 py-2 text-xs font-semibold border rounded-md focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 cursor-pointer appearance-none transition-colors ${
+                    estiloFiltroResp
+                      ? 'manter-input gws-resp-badge'
+                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                  }`}
+                  title="Filtrar por quem fez a licitação"
+                >
+                  <option value="Todos">👤 Quem fez: Todos</option>
+                  {listaCompletaResponsaveis.map(resp => (
+                    <option
+                      key={resp}
+                      value={resp}
+                      style={obterEstiloCorResponsavel(resp, coresResponsaveis).badgeStyle}
+                      className="gws-resp-option"
+                    >
+                      👤 {resp} ({contagemPorResponsavel[resp] || 0})
+                    </option>
+                  ))}
+                  <option value="__GERENCIAR__">⚙️ Gerenciar / Cores e nomes...</option>
+                </select>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                    estiloFiltroResp ? 'opacity-80' : 'text-slate-400'
+                  }`}
+                />
+              </div>
+            );
+          })()}
 
           {/* Filtro Rápido por Status: Todas / Acompanhar / Homologadas */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-md border border-slate-200 dark:border-slate-800 text-xs w-full sm:w-auto">
@@ -923,17 +929,29 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                           <select
                             value={responsavelAtual}
                             onChange={e => onAtualizarResponsavel(lic.id, e.target.value)}
-                            className={`text-xs font-semibold py-1 pl-2.5 pr-6 rounded-md border cursor-pointer focus:outline-hidden transition-colors ${
-                              responsavelAtual.toLowerCase().includes('gustavo')
-                                ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/70'
-                                : responsavelAtual.toLowerCase().includes('victor')
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
-                                : 'bg-purple-50 dark:bg-purple-950/50 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-800/70'
-                            }`}
+                            style={obterEstiloCorResponsavel(responsavelAtual, coresResponsaveis).badgeStyle}
+                            className="manter-input gws-resp-badge text-xs font-semibold py-1 pl-2.5 pr-6 rounded-md border cursor-pointer focus:outline-hidden transition-colors"
                             title="Alterar responsável pela licitação"
                           >
+                            {!responsaveis.some(
+                              r => r.toLowerCase() === responsavelAtual.trim().toLowerCase()
+                            ) && (
+                              <option
+                                key={responsavelAtual}
+                                value={responsavelAtual}
+                                style={obterEstiloCorResponsavel(responsavelAtual, coresResponsaveis).badgeStyle}
+                                className="gws-resp-option"
+                              >
+                                👤 {responsavelAtual}
+                              </option>
+                            )}
                             {responsaveis.map(resp => (
-                              <option key={resp} value={resp}>
+                              <option
+                                key={resp}
+                                value={resp}
+                                style={obterEstiloCorResponsavel(resp, coresResponsaveis).badgeStyle}
+                                className="gws-resp-option"
+                              >
                                 👤 {resp}
                               </option>
                             ))}
@@ -1048,193 +1066,6 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
           </div>
         )}
       </div>
-
-      {/* ========================================================================= */}
-      {/* MODAL DE GERENCIAMENTO E EXCLUSÃO DE NOMES DE RESPONSÁVEIS */}
-      {/* ========================================================================= */}
-      {modalGerenciarAberto && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
-          onClick={() => {
-            setModalGerenciarAberto(false);
-            setResponsavelParaExcluir(null);
-          }}
-        >
-          <div
-            className="bg-white dark:bg-[#0F172A] rounded-lg max-w-lg w-full p-6 border border-slate-200 dark:border-slate-800 relative"
-            onClick={e => e.stopPropagation()}
-          >
-            <button
-              onClick={() => {
-                setModalGerenciarAberto(false);
-                setResponsavelParaExcluir(null);
-              }}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md cursor-pointer transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-[#0F2C59] dark:text-blue-400" />
-              Gerenciar Responsáveis (Quem Fez)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Adicione novos membros da equipe ou exclua nomes existentes do sistema.
-            </p>
-
-            {/* Formulário para Adicionar Novo Nome */}
-            <form onSubmit={handleAdicionarNoModal} className="mt-4 flex gap-2">
-              <div className="relative flex-1">
-                <UserPlus className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={novoNomeModal}
-                  onChange={e => setNovoNomeModal(e.target.value)}
-                  placeholder="Nome do novo responsável (ex: Rafael, Mariana)..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#0F2C59] hover:bg-[#163c78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-                Adicionar
-              </button>
-            </form>
-
-            {/* Sub-painel de Confirmação de Exclusão (caso clicou na lixeira de algum nome) */}
-            {responsavelParaExcluir && (
-              <div className="mt-4 p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-md space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                  <div className="text-xs text-rose-900 dark:text-rose-200 flex-1">
-                    <p className="font-bold">
-                      Confirmar exclusão de "{responsavelParaExcluir}"?
-                    </p>
-                    {contagemPorResponsavel[responsavelParaExcluir] > 0 ? (
-                      <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">
-                        Existem <strong>{contagemPorResponsavel[responsavelParaExcluir]}</strong> licitação(ões) vinculada(s) a este nome. Escolha para quem transferi-las antes de excluir:
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-slate-700 dark:text-slate-300">
-                        Nenhuma licitação vinculada no momento. O nome será removido da lista do sistema.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {contagemPorResponsavel[responsavelParaExcluir] > 0 && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <ArrowRightLeft className="w-4 h-4 text-slate-500 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">Transferir para:</span>
-                    <select
-                      value={destinoTransferencia}
-                      onChange={e => setDestinoTransferencia(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white font-semibold cursor-pointer focus:outline-hidden"
-                    >
-                      {responsaveis
-                        .filter(r => r !== responsavelParaExcluir)
-                        .map(r => (
-                          <option key={r} value={r}>
-                            👤 {r}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setResponsavelParaExcluir(null)}
-                    className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-md transition-colors cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={confirmarExclusaoResponsavel}
-                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Excluir Nome
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Lista dos Nomes Cadastrados com Botão de Excluir */}
-            <div className="mt-4 border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
-              {responsaveis.map(resp => {
-                const totalDeste = contagemPorResponsavel[resp] || 0;
-                const estaSendoExcluido = responsavelParaExcluir === resp;
-
-                return (
-                  <div
-                    key={resp}
-                    className={`p-3 flex items-center justify-between gap-3 transition-colors ${
-                      estaSendoExcluido ? 'bg-rose-50/50 dark:bg-rose-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-md bg-[#0F2C59]/10 dark:bg-blue-950/60 text-[#0F2C59] dark:text-blue-400 flex items-center justify-center font-bold text-xs">
-                        {resp.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
-                          {resp}
-                          {resp === 'Gustavo' || resp === 'Victor' ? (
-                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                              Padrão
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {totalDeste} {totalDeste === 1 ? 'licitação vinculada' : 'licitações vinculadas'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={responsaveis.length <= 1}
-                      onClick={() => iniciarExclusaoResponsavel(resp)}
-                      className={`p-1.5 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-xs font-semibold ${
-                        responsaveis.length <= 1
-                          ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                          : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                      }`}
-                      title={
-                        responsaveis.length <= 1
-                          ? 'Mantenha pelo menos um responsável'
-                          : `Excluir "${resp}" do sistema`
-                      }
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span className="hidden sm:inline text-[11px]">Excluir</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setModalGerenciarAberto(false);
-                  setResponsavelParaExcluir(null);
-                }}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
-              >
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================================= */}
       {/* MODAL DE CONFIRMAÇÃO DE EXCLUSÃO DE LICITAÇÃO */}
