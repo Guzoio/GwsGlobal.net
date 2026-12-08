@@ -15,7 +15,7 @@ import {
 } from 'docx';
 import { Licitacao, ItemLicitacao, EmpresaDados } from '../types';
 import { formatarMoeda, valorPorExtensoPtBr } from './numberToWordsPtBr';
-import { limparTextoDescricaoTecnica } from './sanitizarDescricao';
+import { extrairBlocosDescricaoFormatada } from './sanitizarDescricao';
 
 // Helper to convert base64 data URL to Uint8Array for docx ImageRun
 function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
@@ -272,50 +272,41 @@ export async function gerarArquivoDocx(
                 }),
               ],
             }),
-            ...(limparTextoDescricaoTecnica(it.descricao_tecnica || it.descricao_curta)
-              .replace(/\r\n/g, '\n')
-              .replace(/\r/g, '\n')
-              .split('\n')
-              .map(line => line.trim())
-              .filter(Boolean)
-              .map(line => {
-                const isBullet = /^[•\-\*–—\>]/.test(line);
-                const clean = isBullet ? line.replace(/^[•\-\*–—\>]\s*/, '') : line;
-                const matchColon = clean.match(/^([^:]{2,30}:)\s*(.*)$/);
+            ...extrairBlocosDescricaoFormatada(it.descricao_tecnica || it.descricao_curta)
+              .filter(b => b.tipo !== 'vazio')
+              .map(bloco => {
+                const prefixRuns: TextRun[] =
+                  bloco.tipo === 'topico'
+                    ? [
+                        new TextRun({
+                          text:
+                            bloco.marcador && /^\d+[\.\)]$/.test(bloco.marcador)
+                              ? `${bloco.marcador} `
+                              : '• ',
+                          bold: true,
+                          size: 17,
+                          color: '0F2C59',
+                        }),
+                      ]
+                    : [];
+
+                const bodyRuns = bloco.runs.map(
+                  r =>
+                    new TextRun({
+                      text: r.text,
+                      bold: r.bold,
+                      italics: r.italic,
+                      underline: r.underline ? {} : undefined,
+                      size: 17,
+                      color: r.isRotuloDestaque ? '0F2C59' : '334155',
+                    })
+                );
 
                 return new Paragraph({
                   spacing: { before: 40, after: 60 },
-                  children: [
-                    new TextRun({
-                      text: '• ',
-                      bold: true,
-                      size: 17,
-                      color: '0F2C59',
-                    }),
-                    ...(matchColon
-                      ? [
-                          new TextRun({
-                            text: `${matchColon[1]} `,
-                            bold: true,
-                            size: 17,
-                            color: '0F2C59',
-                          }),
-                          new TextRun({
-                            text: matchColon[2],
-                            size: 17,
-                            color: '334155',
-                          }),
-                        ]
-                      : [
-                          new TextRun({
-                            text: clean,
-                            size: 17,
-                            color: '334155',
-                          }),
-                        ]),
-                  ],
+                  children: [...prefixRuns, ...bodyRuns],
                 });
-              })),
+              }),
           ],
         }),
       ],

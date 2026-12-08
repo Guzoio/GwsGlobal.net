@@ -517,6 +517,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate font-medium">Cadastro do Responsável</span>
                     </button>
 
+                    {/* 8. Notificação Extrajudicial de Cobrança */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAbrirNovaDeclaracao?.('notificacao_extrajudicial');
+                        onFecharMobile();
+                      }}
+                      className="w-full group flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer text-left"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                      <span className="truncate font-medium">Notificação Extrajudicial</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {

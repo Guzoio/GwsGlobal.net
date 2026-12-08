@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig } from '../types';
 import { formatarMoeda, valorPorExtensoPtBr, formatarDataExtensoPtBr } from './numberToWordsPtBr';
-import { limparTextoDescricaoTecnica } from './sanitizarDescricao';
+import { extrairBlocosDescricaoFormatada, TextoFormatadoRun } from './sanitizarDescricao';
 import { renderizarImagemProporcional } from './pdfImageHelper';
 
 /**
@@ -193,12 +193,38 @@ export async function gerarArquivoPdf(
       font: 'helvetica',
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 14 },
-      1: { cellWidth: 68 },
-      2: { cellWidth: 32 },
-      3: { halign: 'center', cellWidth: 14 },
-      4: { halign: 'right', cellWidth: 24 },
-      5: { halign: 'right', cellWidth: 28 },
+      0: { halign: 'center', cellWidth: 12 },
+      1: { cellWidth: 58 },
+      2: { cellWidth: 28 },
+      3: { halign: 'center', cellWidth: 13 },
+      4: { halign: 'right', cellWidth: 33, cellPadding: { top: 2.2, right: 1.8, bottom: 2.2, left: 1.5 } },
+      5: { halign: 'right', cellWidth: 36, cellPadding: { top: 2.2, right: 1.8, bottom: 2.2, left: 1.5 } },
+    },
+    didParseCell: (data) => {
+      const colIdx = data.column.index;
+      const ehCelulaNumerica =
+        (data.section === 'body' && (colIdx === 0 || colIdx === 3 || colIdx === 4 || colIdx === 5)) ||
+        (data.section === 'foot' && colIdx === 5);
+
+      if (!ehCelulaNumerica) return;
+
+      const texto = Array.isArray(data.cell.text) ? data.cell.text.join(' ') : String(data.cell.text || '');
+      if (!texto.trim()) return;
+
+      const colWidths: Record<number, number> = { 0: 12, 3: 13, 4: 33, 5: 36 };
+      const larguraColuna = colWidths[colIdx] ?? 30;
+      const padH = colIdx === 4 || colIdx === 5 ? 3.3 : 4.4;
+      const larguraUtil = Math.max(8, larguraColuna - padH - 0.6);
+
+      const fontSizeBase = data.section === 'foot' ? 11 : 10;
+      doc.setFont('helvetica', data.section === 'foot' ? 'bold' : 'normal');
+      doc.setFontSize(fontSizeBase);
+      const larguraTexto = doc.getTextWidth(texto);
+
+      if (larguraTexto > larguraUtil) {
+        const ajustado = Math.max(7, Math.floor((fontSizeBase * (larguraUtil / larguraTexto)) * 10) / 10);
+        data.cell.styles.fontSize = ajustado;
+      }
     },
     margin: { left: marginLeft, right: marginRight, top: topMargin, bottom: footerHeight + 8 },
     alternateRowStyles: {
@@ -449,9 +475,12 @@ export async function gerarArquivoPdf(
       const specsTextX = marginLeft + 6;
       const specsTextWidth = contentWidth - 12;
 
-      // Extrai a descrição técnica separando em tópicos/linhas com marcadores e higienizando preâmbulos
-      const textoCompleto = limparTextoDescricaoTecnica(item.descricao_tecnica || item.descricao_curta);
-      const topicos = extrairTopicosEspecificacao(textoCompleto, specsTextWidth, doc);
+      // Extrai a descrição técnica separando em tópicos/parágrafos com formatação preservada
+      const topicos = extrairTopicosEspecificacao(
+        item.descricao_tecnica || item.descricao_curta,
+        specsTextWidth,
+        doc
+      );
 
       // 1. Cabeçalho do item (título e número do item no catálogo técnico - Arial 12 Negrito)
       doc.setFont('helvetica', 'bold');
@@ -460,11 +489,11 @@ export async function gerarArquivoPdf(
       const tituloHeight = tituloLinhas.length * 5.2;
       const headerTotalHeight = 4 + tituloHeight + 2;
 
-      // 2. Dimensões da Caixa da Foto Centralizada
+      // 2. Dimensões da Caixa da Foto Centralizada (com respiro confortável antes do texto)
       const photoBoxWidth = 70; // mm
       const photoBoxHeight = 42; // mm
-      const photoBoxSpacing = 4; // mm
-      const specsLabelHeight = 6; // mm
+      const photoBoxSpacing = 11; // mm (evita que a foto fique colada ao primeiro parágrafo)
+      const specsLabelHeight = 7.5; // mm
 
       // Altura total da parte superior (cabeçalho + foto centralizada + rótulo specs)
       const topBlockHeight = headerTotalHeight + photoBoxHeight + photoBoxSpacing + specsLabelHeight;
@@ -528,7 +557,7 @@ export async function gerarArquivoPdf(
         doc.setTextColor(15, 44, 89);
         doc.text('Especificações Técnicas Completas:', specsTextX, specsStartY);
 
-        let specsCurrentY = specsStartY + 5.0;
+        let specsCurrentY = specsStartY + 6.5;
         for (const topico of topicos) {
           specsCurrentY = desenharTopico(doc, topico, specsTextX, specsCurrentY);
         }
@@ -600,26 +629,19 @@ export async function gerarArquivoPdf(
         doc.setTextColor(15, 44, 89);
         doc.text('Especificações Técnicas Completas:', specsTextX, specsStartY);
 
-        let specsCurrentY = specsStartY + 5.0;
+        let specsCurrentY = specsStartY + 6.5;
         for (const topico of topicosP1) {
           specsCurrentY = desenharTopico(doc, topico, specsTextX, specsCurrentY);
         }
 
-        // CONTINUAÇÃO EM PÁGINA SEGUINTE PARA OS TÓPICOS RESTANTES
+        // CONTINUAÇÃO EM PÁGINA SEGUINTE PARA OS TÓPICOS RESTANTES (mantém toda formatação rica)
         let restantes = [...topicosRestantes];
         while (restantes.length > 0) {
           doc.addPage();
           currentY = topMargin;
 
           const totalPageHeight = bottomMargin - topMargin;
-          const continuationTextWidth = contentWidth - 12;
-
-          // Reavalia tópicos para a largura total
-          const topicosReavaliados = extrairTopicosEspecificacao(
-            restantes.map(r => r.rotuloNegrito ? `${r.rotuloNegrito} ${r.textoRestante}` : r.textoRestante).join('\n'),
-            continuationTextWidth,
-            doc
-          );
+          const topicosReavaliados = restantes;
 
           let acumCont = 0;
           let countThisPage = 0;
@@ -752,103 +774,155 @@ function desenharPlaceholderFoto(doc: jsPDF, x: number, y: number, w: number, h:
 interface TopicoEspecificacao {
   tipo: 'topico' | 'paragrafo' | 'vazio';
   marcador?: string;
-  rotuloNegrito?: string;
-  textoRestante: string;
-  linhas: string[];
+  linhasFormatadas: TextoFormatadoRun[][];
   alturaTotal: number;
 }
 
+function obterEstiloFontePdf(run: TextoFormatadoRun): 'normal' | 'bold' | 'italic' | 'bolditalic' {
+  if (run.bold && run.italic) return 'bolditalic';
+  if (run.bold) return 'bold';
+  if (run.italic) return 'italic';
+  return 'normal';
+}
+
+function mesclarSegmentosLinha(runs: TextoFormatadoRun[]): TextoFormatadoRun[] {
+  const resultado: TextoFormatadoRun[] = [];
+  for (const run of runs) {
+    if (!run.text) continue;
+    const prev = resultado[resultado.length - 1];
+    if (
+      prev &&
+      !!prev.bold === !!run.bold &&
+      !!prev.italic === !!run.italic &&
+      !!prev.underline === !!run.underline &&
+      !!prev.isRotuloDestaque === !!run.isRotuloDestaque
+    ) {
+      prev.text += run.text;
+    } else {
+      resultado.push({ ...run });
+    }
+  }
+  return resultado;
+}
+
 /**
- * Processa a descrição técnica preservando quebras de linhas, tópicos e formatações
+ * Quebra múltiplos runs formatados em linhas ajustadas à largura disponível no PDF
+ */
+function quebrarRunsEmLinhas(
+  doc: jsPDF,
+  runs: TextoFormatadoRun[],
+  maxWidth: number,
+  fontSize = 12
+): TextoFormatadoRun[][] {
+  doc.setFontSize(fontSize);
+
+  const tokens: TextoFormatadoRun[] = [];
+  for (const run of runs) {
+    const partes = run.text.match(/\S+|\s+/g) || [];
+    for (const parte of partes) {
+      tokens.push({ ...run, text: parte });
+    }
+  }
+
+  const linhas: TextoFormatadoRun[][] = [];
+  let linhaAtual: TextoFormatadoRun[] = [];
+  let larguraAtual = 0;
+
+  const finalizarLinha = () => {
+    while (linhaAtual.length > 0 && !linhaAtual[linhaAtual.length - 1].text.trim()) {
+      linhaAtual.pop();
+    }
+    if (linhaAtual.length > 0) {
+      linhas.push(mesclarSegmentosLinha(linhaAtual));
+    }
+    linhaAtual = [];
+    larguraAtual = 0;
+  };
+
+  for (const token of tokens) {
+    const ehEspaco = !token.text.trim();
+    if (ehEspaco && linhaAtual.length === 0) {
+      continue;
+    }
+
+    doc.setFont('helvetica', obterEstiloFontePdf(token));
+    const tokenWidth = doc.getTextWidth(token.text);
+
+    if (larguraAtual + tokenWidth <= maxWidth) {
+      linhaAtual.push(token);
+      larguraAtual += tokenWidth;
+      continue;
+    }
+
+    if (ehEspaco) {
+      finalizarLinha();
+      continue;
+    }
+
+    if (linhaAtual.length > 0) {
+      finalizarLinha();
+    }
+
+    // Se uma única palavra/URL for maior que toda a largura, quebra caractere a caractere
+    if (tokenWidth > maxWidth) {
+      let pedaco = '';
+      for (const ch of token.text) {
+        const w = doc.getTextWidth(pedaco + ch);
+        if (w > maxWidth && pedaco) {
+          linhas.push([{ ...token, text: pedaco }]);
+          pedaco = ch;
+        } else {
+          pedaco += ch;
+        }
+      }
+      if (pedaco) {
+        linhaAtual.push({ ...token, text: pedaco });
+        larguraAtual = doc.getTextWidth(pedaco);
+      }
+    } else {
+      linhaAtual.push(token);
+      larguraAtual = tokenWidth;
+    }
+  }
+
+  finalizarLinha();
+  return linhas.length > 0 ? linhas : [[]];
+}
+
+/**
+ * Processa a descrição técnica preservando formatação (negrito, itálico, sublinhado e listas)
  */
 function extrairTopicosEspecificacao(
   textoRaw: string,
   textWidth: number,
   doc: jsPDF
 ): TopicoEspecificacao[] {
-  const textoLimpo = limparTextoDescricaoTecnica(textoRaw);
-  if (!textoLimpo || !textoLimpo.trim()) return [];
-
-  // 1. Normalizar quebras de linha (\r\n e \r para \n)
-  const textoNormalizado = textoLimpo.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const rawLines = textoNormalizado.split('\n');
-
-  // Caso o usuário tenha inserido texto em linha única mas com separadores
-  let splitLines: string[] = [];
-  if (rawLines.length === 1 && (rawLines[0].includes(' • ') || rawLines[0].includes(' ; '))) {
-    if (rawLines[0].includes(' • ')) {
-      splitLines = rawLines[0].split(/\s+•\s+/).map(s => s.trim()).filter(Boolean);
-    } else {
-      splitLines = rawLines[0].split(/\s+;\s+/).map(s => s.trim()).filter(Boolean);
-    }
-  } else {
-    splitLines = rawLines;
-  }
+  const blocos = extrairBlocosDescricaoFormatada(textoRaw);
+  if (blocos.length === 0) return [];
 
   const specsLineHeight = 5.2; // mm por linha para fonte Arial 12
   const espacoEntreTopicos = 2.0; // mm entre tópicos distintos
   const topicos: TopicoEspecificacao[] = [];
 
-  for (let i = 0; i < splitLines.length; i++) {
-    const rawLine = splitLines[i].trim();
-    if (!rawLine) {
+  for (const bloco of blocos) {
+    if (bloco.tipo === 'vazio') {
       topicos.push({
         tipo: 'vazio',
-        textoRestante: '',
-        linhas: [''],
+        linhasFormatadas: [],
         alturaTotal: 2.5,
       });
       continue;
     }
 
-    // Identificar marcadores de início: •, -, *, –, —, > ou números como 1., 1)
-    const matchBullet = rawLine.match(/^([•\-\*–—\>]|\d+[\.\)])\s*(.*)$/);
-    let ehTopico = false;
-    let marcador = '•';
-    let textoLimpo = rawLine;
-
-    if (matchBullet) {
-      ehTopico = true;
-      marcador = matchBullet[1];
-      textoLimpo = matchBullet[2].trim();
-    } else {
-      // Se houver mais de uma linha ou padrão "Rótulo:", tratar como tópico com marcador elegante
-      if (splitLines.filter(l => l.trim().length > 0).length > 1 || /^[^:]{2,30}:\s+/.test(rawLine)) {
-        ehTopico = true;
-        marcador = '•';
-        textoLimpo = rawLine;
-      } else {
-        ehTopico = false;
-        textoLimpo = rawLine;
-      }
-    }
-
-    // Identificar padrão de rótulo em negrito "Rótulo: Conteúdo"
-    let rotuloNegrito: string | undefined = undefined;
-    let textoAposRotulo = textoLimpo;
-    const matchColon = textoLimpo.match(/^([^:]{2,30}:)\s*(.*)$/);
-    if (matchColon) {
-      rotuloNegrito = matchColon[1];
-      textoAposRotulo = matchColon[2];
-    }
-
-    const indentWidth = ehTopico ? 6.0 : 0;
+    const indentWidth = bloco.tipo === 'topico' ? 6.0 : 0;
     const availableWidth = Math.max(25, textWidth - indentWidth);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(12);
-
-    const fullText = rotuloNegrito ? `${rotuloNegrito} ${textoAposRotulo}` : textoLimpo;
-    const linhas = doc.splitTextToSize(fullText, availableWidth);
-
-    const alturaTotal = (linhas.length * specsLineHeight) + espacoEntreTopicos;
+    const linhasFormatadas = quebrarRunsEmLinhas(doc, bloco.runs, availableWidth, 12);
+    const alturaTotal = (linhasFormatadas.length * specsLineHeight) + espacoEntreTopicos;
 
     topicos.push({
-      tipo: ehTopico ? 'topico' : 'paragrafo',
-      marcador,
-      rotuloNegrito,
-      textoRestante: textoAposRotulo,
-      linhas,
+      tipo: bloco.tipo,
+      marcador: bloco.marcador,
+      linhasFormatadas,
       alturaTotal,
     });
   }
@@ -857,7 +931,7 @@ function extrairTopicosEspecificacao(
 }
 
 /**
- * Desenha um tópico individual com bullet vetorial nítido e recuo seguro (Padrão Arial 12)
+ * Desenha um tópico ou parágrafo individual com formatação mista e marcadores nítidos (Arial 12)
  */
 function desenharTopico(
   doc: jsPDF,
@@ -882,60 +956,49 @@ function desenharTopico(
       doc.setTextColor(15, 44, 89);
       doc.text(topico.marcador!, textX, lineY);
     } else {
-      // Pequeno círculo vetorial em azul marinho #0F2C59 alinhado à fonte 12
       doc.setFillColor(15, 44, 89);
       doc.circle(textX + 2.0, lineY - 1.4, 0.75, 'F');
     }
   }
 
-  // 2. Desenhar as linhas do tópico em Arial 12
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(12);
-  doc.setTextColor(51, 65, 85);
+  // 2. Desenhar as linhas formatadas (negrito, itálico, sublinhado)
+  for (const linhaRuns of topico.linhasFormatadas) {
+    let cursorX = contentX;
 
-  if (topico.rotuloNegrito && topico.linhas.length > 0) {
-    const primeiraLinha = topico.linhas[0];
-    const rotulo = topico.rotuloNegrito;
-
-    if (primeiraLinha.startsWith(rotulo)) {
-      // Rótulo em negrito Arial 12
-      doc.setFont('helvetica', 'bold');
+    for (const seg of linhaRuns) {
+      const estilo = obterEstiloFontePdf(seg);
+      doc.setFont('helvetica', estilo);
       doc.setFontSize(12);
-      doc.setTextColor(15, 44, 89);
-      doc.text(rotulo, contentX, lineY);
 
-      const rotuloWidth = doc.getTextWidth(rotulo + ' ');
-      const restoPrimeiraLinha = primeiraLinha.slice(rotulo.length).trim();
-
-      // Resto da primeira linha em normal Arial 12
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(12);
-      doc.setTextColor(51, 65, 85);
-      if (restoPrimeiraLinha) {
-        doc.text(restoPrimeiraLinha, contentX + rotuloWidth, lineY);
+      if (seg.isRotuloDestaque) {
+        doc.setTextColor(15, 44, 89);
+      } else if (seg.bold) {
+        doc.setTextColor(15, 23, 42);
+      } else {
+        doc.setTextColor(51, 65, 85);
       }
 
-      lineY += specsLineHeight;
+      doc.text(seg.text, cursorX, lineY);
+      const segW = doc.getTextWidth(seg.text);
 
-      // Linhas seguintes do mesmo tópico (recuadas no contentX)
-      for (let l = 1; l < topico.linhas.length; l++) {
-        doc.text(topico.linhas[l], contentX, lineY);
-        lineY += specsLineHeight;
+      if (seg.underline && seg.text.trim().length > 0) {
+        if (seg.isRotuloDestaque) {
+          doc.setDrawColor(15, 44, 89);
+        } else if (seg.bold) {
+          doc.setDrawColor(15, 23, 42);
+        } else {
+          doc.setDrawColor(51, 65, 85);
+        }
+        doc.setLineWidth(0.28);
+        doc.line(cursorX, lineY + 0.9, cursorX + segW, lineY + 0.9);
       }
-    } else {
-      for (let l = 0; l < topico.linhas.length; l++) {
-        doc.text(topico.linhas[l], contentX, lineY);
-        lineY += specsLineHeight;
-      }
+
+      cursorX += segW;
     }
-  } else {
-    for (let l = 0; l < topico.linhas.length; l++) {
-      doc.text(topico.linhas[l], contentX, lineY);
-      lineY += specsLineHeight;
-    }
+
+    lineY += specsLineHeight;
   }
 
-  // Espaço de respiro entre tópicos
   return lineY + 1.8;
 }
 

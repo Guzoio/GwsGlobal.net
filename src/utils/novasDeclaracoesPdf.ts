@@ -9,7 +9,8 @@ export type TipoNovaDeclaracao =
   | 'trabalho_infantil'
   | 'responsabilidade'
   | 'inexistencia_parentes'
-  | 'cadastro_responsavel';
+  | 'cadastro_responsavel'
+  | 'notificacao_extrajudicial';
 
 export interface DadosNovaDeclaracao {
   tipo: TipoNovaDeclaracao;
@@ -36,6 +37,18 @@ export interface DadosNovaDeclaracao {
   prepostoTelefone?: string;
   prepostoEmail?: string;
   prepostoOrigemAssinatura?: 'socio1' | 'socio2' | 'nenhuma';
+  // Campos da Notificação Extrajudicial de Cobrança
+  secretariaResponsavel?: string;
+  municipioUfNotificacao?: string;
+  numeroNotaFiscal?: string;
+  dataEmissaoNf?: string;
+  valorNotaFiscal?: string;
+  descricaoProdutoNotif?: string;
+  dataEntregaNotif?: string;
+  processoAdministrativo?: string;
+  contratoOuAta?: string;
+  empenhoOuAf?: string;
+  prazoRespostaNotif?: string;
 }
 
 /**
@@ -223,12 +236,67 @@ export function obterConfigDeclaracao(tipo: TipoNovaDeclaracao) {
         subtitulo: 'Cadastro da Empresa, Responsável Legal e Preposto Designado',
         badge: 'Preposto',
       };
+    case 'notificacao_extrajudicial':
+      return {
+        id: 'notificacao_extrajudicial' as TipoNovaDeclaracao,
+        nomeMenu: 'Notificação Extrajudicial',
+        tituloDoc: 'NOTIFICAÇÃO EXTRAJUDICIAL DE COBRANÇA',
+        subtitulo: 'Cobrança formal de Nota Fiscal em atraso e ordem cronológica (Lei 14.133/2021)',
+        badge: 'Cobrança / NF',
+      };
   }
 }
 
 export interface SecaoCadastroResponsavel {
   titulo: string;
   linhas: { label: string; valor: string }[];
+}
+
+export interface NotificacaoExtrajudicialEstruturada {
+  destinatarioOrgao: string;
+  destinatarioSecretaria: string;
+  destinatarioMunicipioUf: string;
+  assuntoNf: string;
+  tabelaIdentificacao: { referencia: string; identificacao: string }[];
+  paragrafoAberturaComMarcadores: string;
+  paragrafoEntregaComMarcadores: string;
+  introSolicitacao: string;
+  itensSolicitadosComMarcadores: string[];
+  paragrafoPrazoComMarcadores: string;
+  cidadeDataLinha: string;
+  nomeRepresentante: string;
+  razaoSocial: string;
+  cnpj: string;
+  contatoLinha: string;
+}
+
+export function formatarDataSimplesPtBr(dataStr?: string): string {
+  if (!dataStr) return '';
+  const limpo = dataStr.trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(limpo)) return limpo;
+  if (/^\d{4}-\d{2}-\d{2}/.test(limpo)) {
+    const [ano, mes, dia] = limpo.slice(0, 10).split('-');
+    return `${dia}/${mes}/${ano}`;
+  }
+  return limpo;
+}
+
+export function formatarValorMoedaSemSimbolo(valorStr?: string): string {
+  if (!valorStr) return '';
+  const limpo = valorStr.replace(/R\$/gi, '').trim();
+  if (!limpo) return '';
+  // Se já estiver no formato 1.234,56
+  if (/^\d{1,3}(\.\d{3})*,\d{2}$/.test(limpo)) return limpo;
+  // Converte string numérica (pt-BR ou en-US)
+  const normalizado = limpo.includes(',')
+    ? limpo.replace(/\./g, '').replace(',', '.')
+    : limpo;
+  const num = Number(normalizado);
+  if (!Number.isFinite(num) || num <= 0) return limpo;
+  return num.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 /**
@@ -254,6 +322,7 @@ export function construirTextoDeclaracao(
   responsavelAssinaturaCpf?: string;
   prepostoAssinaturaNome?: string;
   prepostoAssinaturaCpf?: string;
+  notificacaoExtrajudicial?: NotificacaoExtrajudicialEstruturada;
 } {
   const razaoSocial = (timbrado.razaoSocial || 'GWS GLOBAL LIMITADA').toUpperCase();
   const cnpj = timbrado.cnpj || '53.080.207/0001-80';
@@ -445,6 +514,107 @@ export function construirTextoDeclaracao(
         prepostoAssinaturaCpf: prepostoCpf,
       };
     }
+
+    case 'notificacao_extrajudicial': {
+      const orgaoDest = promotor || '[PREFEITURA OU ÓRGÃO CONTRATANTE]';
+      const secDest =
+        dados.secretariaResponsavel?.trim() || '[SECRETARIA RESPONSÁVEL]';
+      const munUfDest =
+        dados.municipioUfNotificacao?.trim() || '[MUNICÍPIO/UF]';
+      const numNf = dados.numeroNotaFiscal?.trim() || '[NÚMERO DA NF]';
+      const dataEmissaoNfFmt =
+        formatarDataSimplesPtBr(dados.dataEmissaoNf) || '[DATA DE EMISSÃO]';
+      const valorFmt =
+        formatarValorMoedaSemSimbolo(dados.valorNotaFiscal) || '[VALOR]';
+      const produtoDesc =
+        dados.descricaoProdutoNotif?.trim() || '[DESCRIÇÃO DO PRODUTO]';
+      const dataEntregaFmt =
+        formatarDataSimplesPtBr(dados.dataEntregaNotif) || '[DATA DA ENTREGA]';
+      const dataNotifFmt =
+        formatarDataSimplesPtBr(dados.dataEmissao) ||
+        formatarDataSimplesPtBr(new Date().toISOString().split('T')[0]);
+      const prazoResp = dados.prazoRespostaNotif?.trim() || '5 dias úteis';
+
+      const tabelaIdentificacao: { referencia: string; identificacao: string }[] = [
+        {
+          referencia: 'Órgão Público / Contratante',
+          identificacao: orgaoDest,
+        },
+        {
+          referencia: 'Edital / Pregão / Dispensa',
+          identificacao: identificacaoProcesso || '[MODALIDADE E Nº/ANO]',
+        },
+      ];
+
+      if (dados.processoAdministrativo?.trim()) {
+        tabelaIdentificacao.push({
+          referencia: 'Processo administrativo',
+          identificacao: dados.processoAdministrativo.trim(),
+        });
+      }
+      if (dados.contratoOuAta?.trim()) {
+        tabelaIdentificacao.push({
+          referencia: 'Contrato ou Ata de Registro de Preços',
+          identificacao: dados.contratoOuAta.trim(),
+        });
+      }
+      if (dados.empenhoOuAf?.trim()) {
+        tabelaIdentificacao.push({
+          referencia: 'Empenho ou autorização de fornecimento',
+          identificacao: dados.empenhoOuAf.trim(),
+        });
+      }
+
+      const paragrafoAberturaComMarcadores = `A **${razaoSocial}**, inscrita no CNPJ nº **${cnpj}**, por seu representante legal, solicita a regularização do pagamento referente ao fornecimento de **${produtoDesc}**, conforme **Nota Fiscal nº ${numNf}**, emitida em **${dataEmissaoNfFmt}**, no valor de **R$ ${valorFmt}**.`;
+
+      const paragrafoEntregaComMarcadores = `O fornecimento foi entregue em **${dataEntregaFmt}**, conforme comprovante anexo. Até **${dataNotifFmt}**, a empresa não identificou o crédito do valor acima.`;
+
+      const introSolicitacao = `Diante disso, a ${razaoSocial} solicita:`;
+
+      const itensSolicitadosComMarcadores = [
+        `**A regularização do pagamento** e a confirmação da data prevista para o crédito. Caso o pagamento já tenha sido realizado, solicita-se o envio do comprovante.`,
+        `**A confirmação da situação da nota fiscal**, com indicação da data do ateste e da liquidação, se já realizados, e da data de vencimento considerada pelo órgão. Caso exista alguma pendência, solicita-se que ela seja identificada e que se informe como resolvê-la.`,
+        `**A indicação da posição do crédito na ordem cronológica de pagamentos** da fonte de recursos e da categoria contratual correspondentes, com envio do relatório ou do link para consulta. Caso tenha havido alteração da ordem que afete o crédito, solicita-se a justificativa correspondente, nos termos do art. 141 da Lei nº 14.133/2021.`,
+      ];
+
+      const paragrafoPrazoComMarcadores = `Solicita-se **resposta formal em até ${prazoResp}**, contados do recebimento desta notificação, com indicação das providências adotadas. Na ausência de resposta ou de regularização, a empresa se reserva o direito de adotar as medidas administrativas e judiciais cabíveis.`;
+
+      const cidadeLinha = (dados.cidadeEmissao || timbrado.cidadeEmissao || 'Timóteo - MG').trim();
+      const cidadeDataLinha = formatarDataPorExtensoPt(dados.dataEmissao, cidadeLinha);
+
+      const telefoneEmpresa = timbrado.telefone || '(31) 98694-9588';
+      const emailEmpresa = timbrado.email || 'gwsgloballimitada@gmail.com';
+
+      const limparMarcadores = (s: string) => s.replace(/\*\*/g, '');
+
+      return {
+        paragrafos: [
+          'Prezados Senhores,',
+          limparMarcadores(paragrafoAberturaComMarcadores),
+          limparMarcadores(paragrafoEntregaComMarcadores),
+          introSolicitacao,
+          ...itensSolicitadosComMarcadores.map((item, idx) => `${idx + 1}. ${limparMarcadores(item)}`),
+          limparMarcadores(paragrafoPrazoComMarcadores),
+        ],
+        notificacaoExtrajudicial: {
+          destinatarioOrgao: orgaoDest,
+          destinatarioSecretaria: secDest,
+          destinatarioMunicipioUf: munUfDest,
+          assuntoNf: numNf,
+          tabelaIdentificacao,
+          paragrafoAberturaComMarcadores,
+          paragrafoEntregaComMarcadores,
+          introSolicitacao,
+          itensSolicitadosComMarcadores,
+          paragrafoPrazoComMarcadores,
+          cidadeDataLinha,
+          nomeRepresentante: nomeRep,
+          razaoSocial,
+          cnpj,
+          contatoLinha: `${emailEmpresa} | ${telefoneEmpresa}`,
+        },
+      };
+    }
   }
 }
 
@@ -531,6 +701,254 @@ export async function gerarNovaDeclaracaoPdf(
     doc.line(marginLeft, 23, pageWidth - marginRight, 23);
 
     return 30;
+  }
+
+  // Layout dedicado para Notificação Extrajudicial de Cobrança (conforme modelo visual)
+  if (dados.tipo === 'notificacao_extrajudicial' && textoCompilado.notificacaoExtrajudicial) {
+    const notif = textoCompilado.notificacaoExtrajudicial;
+    const footerReserve = timbrado.rodapeImagem ? (timbrado.alturaRodapeMm || 18) + 8 : 16;
+    const maxY = pageHeight - footerReserve;
+
+    const desenharRodapePagina = () => {
+      if (timbrado.rodapeImagem && timbrado.rodapeImagem.startsWith('data:image')) {
+        try {
+          const footerH = timbrado.alturaRodapeMm || 18;
+          doc.addImage(
+            timbrado.rodapeImagem,
+            'PNG',
+            0,
+            pageHeight - footerH,
+            pageWidth,
+            footerH,
+            undefined,
+            'FAST'
+          );
+        } catch {}
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+          `Documento emitido eletronicamente via Sistema GWS GLOBAL • ${new Date().toLocaleDateString('pt-BR')}`,
+          pageWidth / 2,
+          pageHeight - 8,
+          { align: 'center' }
+        );
+      }
+    };
+
+    const garantirEspaco = (alturaNecessaria: number) => {
+      if (currentY + alturaNecessaria > maxY) {
+        desenharRodapePagina();
+        doc.addPage();
+        currentY = 18;
+      }
+    };
+
+    const renderTextoComMarcadores = (
+      textoComMarcadores: string,
+      x: number,
+      larguraMax: number,
+      fontSize: number,
+      lineHeight: number
+    ) => {
+      const partes = textoComMarcadores.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+      const tokens: { text: string; bold: boolean }[] = [];
+      for (const parte of partes) {
+        const isBold = parte.startsWith('**') && parte.endsWith('**');
+        const conteudo = isBold ? parte.slice(2, -2) : parte;
+        const pedacos = conteudo.split(/(\s+)/);
+        for (const p of pedacos) {
+          if (p) tokens.push({ text: p, bold: isBold });
+        }
+      }
+
+      doc.setFontSize(fontSize);
+      doc.setTextColor(15, 23, 42);
+
+      let linhas: { text: string; bold: boolean }[][] = [[]];
+      let larguraAtual = 0;
+
+      for (const tk of tokens) {
+        doc.setFont('helvetica', tk.bold ? 'bold' : 'normal');
+        const w = doc.getTextWidth(tk.text);
+        const ehEspaco = /^\s+$/.test(tk.text);
+        if (ehEspaco && linhas[linhas.length - 1].length === 0) continue;
+
+        if (larguraAtual + w > larguraMax && linhas[linhas.length - 1].length > 0 && !ehEspaco) {
+          linhas.push([]);
+          larguraAtual = 0;
+        }
+        linhas[linhas.length - 1].push(tk);
+        larguraAtual += w;
+      }
+
+      for (const linha of linhas) {
+        garantirEspaco(lineHeight + 1);
+        let cursorX = x;
+        for (let i = 0; i < linha.length; i++) {
+          const tk = linha[i];
+          if (i === linha.length - 1 && /^\s+$/.test(tk.text)) continue;
+          doc.setFont('helvetica', tk.bold ? 'bold' : 'normal');
+          doc.text(tk.text, cursorX, currentY);
+          cursorX += doc.getTextWidth(tk.text);
+        }
+        currentY += lineHeight;
+      }
+    };
+
+    // Título principal alinhado à esquerda (conforme imagem modelo)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text(config.tituloDoc, marginLeft, currentY);
+    currentY += 6.5;
+
+    // Bloco Destinatário
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    const linhasOrgao = doc.splitTextToSize(`À ${notif.destinatarioOrgao}`, contentWidth);
+    doc.text(linhasOrgao, marginLeft, currentY);
+    currentY += linhasOrgao.length * 4.4;
+
+    const linhasSec = doc.splitTextToSize(
+      `A/C ${notif.destinatarioSecretaria} e do Setor Financeiro`,
+      contentWidth
+    );
+    doc.text(linhasSec, marginLeft, currentY);
+    currentY += linhasSec.length * 4.4;
+
+    doc.text(notif.destinatarioMunicipioUf, marginLeft, currentY);
+    currentY += 6.5;
+
+    // Assunto
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    const assuntoTxt = `Assunto — Regularização de pagamento da Nota Fiscal nº ${notif.assuntoNf}`;
+    const linhasAssunto = doc.splitTextToSize(assuntoTxt, contentWidth);
+    doc.text(linhasAssunto, marginLeft, currentY);
+    currentY += linhasAssunto.length * 4.5 + 4;
+
+    // Tabela Referência | Identificação
+    const colRefW = contentWidth * 0.48;
+    const colIdW = contentWidth - colRefW;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Referência', marginLeft + 1, currentY);
+    doc.text('Identificação', marginLeft + colRefW + 2, currentY);
+    currentY += 2.2;
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.35);
+    doc.line(marginLeft, currentY, pageWidth - marginRight, currentY);
+    currentY += 4.5;
+
+    for (const row of notif.tabelaIdentificacao) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(30, 41, 59);
+      const lRef = doc.splitTextToSize(row.referencia, colRefW - 4);
+      const lId = doc.splitTextToSize(row.identificacao, colIdW - 4);
+      const qtdLinhas = Math.max(lRef.length, lId.length);
+      garantirEspaco(qtdLinhas * 4.1 + 4);
+      doc.text(lRef, marginLeft + 1, currentY);
+      doc.text(lId, marginLeft + colRefW + 2, currentY);
+      currentY += qtdLinhas * 4.1 + 1.5;
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.2);
+      doc.line(marginLeft, currentY, pageWidth - marginRight, currentY);
+      currentY += 4;
+    }
+
+    currentY += 2;
+
+    if (dados.textoPersonalizado?.trim()) {
+      const paragrafosLivres = dados.textoPersonalizado.split('\n\n');
+      for (const p of paragrafosLivres) {
+        renderTextoComMarcadores(p, marginLeft, contentWidth, 9.3, 4.4);
+        currentY += 3;
+      }
+    } else {
+      // Saudação
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text('Prezados Senhores,', marginLeft, currentY);
+      currentY += 5.5;
+
+      // Parágrafo de abertura
+      renderTextoComMarcadores(notif.paragrafoAberturaComMarcadores, marginLeft, contentWidth, 9.3, 4.4);
+      currentY += 2.8;
+
+      // Parágrafo entrega
+      renderTextoComMarcadores(notif.paragrafoEntregaComMarcadores, marginLeft, contentWidth, 9.3, 4.4);
+      currentY += 2.8;
+
+      // Diante disso...
+      garantirEspaco(6);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.3);
+      doc.setTextColor(15, 23, 42);
+      doc.text(notif.introSolicitacao, marginLeft, currentY);
+      currentY += 5;
+
+      // Itens enumerados 1, 2, 3
+      notif.itensSolicitadosComMarcadores.forEach((itemTxt, idx) => {
+        garantirEspaco(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.3);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${idx + 1}.`, marginLeft + 5, currentY);
+        renderTextoComMarcadores(itemTxt, marginLeft + 11, contentWidth - 11, 9.3, 4.3);
+        currentY += 2.2;
+      });
+
+      currentY += 1.5;
+      renderTextoComMarcadores(notif.paragrafoPrazoComMarcadores, marginLeft, contentWidth, 9.3, 4.4);
+      currentY += 4;
+    }
+
+    // Local, Data, Fechamento e Assinatura
+    garantirEspaco(46);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(notif.cidadeDataLinha, marginLeft, currentY);
+    currentY += 6;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.text('Atenciosamente,', marginLeft, currentY);
+    currentY += 3;
+
+    if (timbrado.assinaturaImagem && timbrado.assinaturaImagem.startsWith('data:image')) {
+      try {
+        renderizarImagemProporcional(doc, timbrado.assinaturaImagem, marginLeft, currentY, 48, 16);
+        currentY += 17;
+      } catch {
+        currentY += 5;
+      }
+    } else {
+      currentY += 5;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(notif.nomeRepresentante.toUpperCase(), marginLeft, currentY);
+    currentY += 4.3;
+    doc.text(notif.razaoSocial, marginLeft, currentY);
+    currentY += 4.3;
+    doc.text(`CNPJ nº ${notif.cnpj}`, marginLeft, currentY);
+    currentY += 4.3;
+    doc.text(notif.contatoLinha, marginLeft, currentY);
+
+    desenharRodapePagina();
+    return doc.output('blob');
   }
 
   // 3. BLOCO DE IDENTIFICAÇÃO DO PROCESSO LICITATÓRIO E ÓRGÃO PROMOTOR (Solicitado pelo usuário)

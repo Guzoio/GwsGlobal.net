@@ -21,7 +21,13 @@ import {
   FileCheck,
   UserCheck,
 } from 'lucide-react';
-import { Licitacao, PapelTimbradoConfig } from '../types';
+import {
+  Licitacao,
+  PapelTimbradoConfig,
+  Cobranca,
+  ItemLicitacao,
+  ContatoPrefeitura,
+} from '../types';
 import {
   TipoNovaDeclaracao,
   DadosNovaDeclaracao,
@@ -40,6 +46,9 @@ interface ModalNovasDeclaracoesProps {
   licitacoes: Licitacao[];
   licitacaoInicial?: Licitacao | null;
   timbrado: PapelTimbradoConfig;
+  cobrancas?: Cobranca[];
+  itens?: ItemLicitacao[];
+  contatos?: ContatoPrefeitura[];
 }
 
 const ABAS_DECLARACOES: {
@@ -90,7 +99,53 @@ const ABAS_DECLARACOES: {
     badge: 'Legal & Preposto',
     icone: UserCheck,
   },
+  {
+    tipo: 'notificacao_extrajudicial',
+    label: 'Notificação Extrajudicial',
+    badge: 'Cobrança / NF',
+    icone: AlertTriangle,
+  },
 ];
+
+function renderTextoComNegritoPreview(texto: string) {
+  const partes = texto.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+  return partes.map((parte, idx) => {
+    if (parte.startsWith('**') && parte.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-bold text-slate-950">
+          {parte.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{parte}</React.Fragment>;
+  });
+}
+
+function extrairMunicipioUfSugerido(
+  orgao: string,
+  uf?: string,
+  contatos?: ContatoPrefeitura[],
+  licId?: number
+): string {
+  const contatoMatch = (contatos || []).find(
+    c =>
+      (licId && Number(c.licitacaoId) === Number(licId)) ||
+      (orgao && c.prefeitura?.trim().toLowerCase() === orgao.trim().toLowerCase())
+  );
+  if (contatoMatch?.cidadeUf?.trim()) {
+    return contatoMatch.cidadeUf.trim();
+  }
+  const ufLimpo = (uf || '').trim().toUpperCase();
+  const matchCidade = orgao.match(
+    /(?:prefeitura\s+municipal\s+de|munic[íi]pio\s+de|c[âa]mara\s+municipal\s+de)\s+([A-Za-zÀ-ÿ\s'´`-]+)/i
+  );
+  if (matchCidade && matchCidade[1]) {
+    const cidadeExtraida = matchCidade[1].replace(/\s*[-–/]\s*[A-Z]{2}$/i, '').trim();
+    if (cidadeExtraida && ufLimpo) return `${cidadeExtraida}/${ufLimpo}`;
+    if (cidadeExtraida) return cidadeExtraida;
+  }
+  return ufLimpo;
+}
 
 export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
   aberto,
@@ -99,6 +154,9 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
   licitacoes,
   licitacaoInicial,
   timbrado,
+  cobrancas = [],
+  itens = [],
+  contatos = [],
 }) => {
   const [tipoAtivo, setTipoAtivo] = useState<TipoNovaDeclaracao>(tipoInicial);
   const [licitacaoVinculadaId, setLicitacaoVinculadaId] = useState<number | ''>('');
@@ -138,6 +196,21 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
   const [prepostoEmail, setPrepostoEmail] = useState<string>(timbrado.email || '');
   const [prepostoOrigemAssinatura, setPrepostoOrigemAssinatura] = useState<'socio1' | 'socio2' | 'nenhuma'>('socio1');
 
+  // Campos específicos: Notificação Extrajudicial de Cobrança
+  const [cobrancaVinculadaId, setCobrancaVinculadaId] = useState<string>('');
+  const [secretariaResponsavel, setSecretariaResponsavel] = useState<string>('');
+  const [municipioUfNotificacao, setMunicipioUfNotificacao] = useState<string>('');
+  const [numeroNotaFiscal, setNumeroNotaFiscal] = useState<string>('');
+  const [dataEmissaoNf, setDataEmissaoNf] = useState<string>('');
+  const [valorNotaFiscal, setValorNotaFiscal] = useState<string>('');
+  const [descricaoProdutoNotif, setDescricaoProdutoNotif] = useState<string>('');
+  const [dataEntregaNotif, setDataEntregaNotif] = useState<string>('');
+  const [processoAdministrativo, setProcessoAdministrativo] = useState<string>('');
+  const [contratoOuAta, setContratoOuAta] = useState<string>('');
+  const [empenhoOuAf, setEmpenhoOuAf] = useState<string>('');
+  const [prazoRespostaNotif, setPrazoRespostaNotif] = useState<string>('5 dias úteis');
+  const [camposFaltantesModal, setCamposFaltantesModal] = useState<string[] | null>(null);
+
   // Ajustes avançados e estados de UI
   const [mostrarAjusteManual, setMostrarAjusteManual] = useState<boolean>(false);
   const [textoEditado, setTextoEditado] = useState<string>('');
@@ -160,9 +233,155 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     }
   }, [tipoInicial, aberto]);
 
+  const preencherComCobranca = (cob: Cobranca) => {
+    setCobrancaVinculadaId(String(cob.id));
+    if (cob.prefeitura) setOrgaoPublico(cob.prefeitura);
+    if (cob.processo) setProcessoEdital(cob.processo);
+    if (cob.ordemFornecimento) setEmpenhoOuAf(cob.ordemFornecimento);
+    if (cob.numeroNota) setNumeroNotaFiscal(cob.numeroNota);
+    if (cob.dataEnvioNota) setDataEmissaoNf(cob.dataEnvioNota);
+    if (cob.dataRealEntrega || cob.dataPrevisaoEntrega) {
+      setDataEntregaNotif(cob.dataRealEntrega || cob.dataPrevisaoEntrega || '');
+    }
+    if (cob.produto) {
+      const desc =
+        cob.quantidade && cob.quantidade > 0
+          ? `${cob.produto} (${cob.quantidade} un.)`
+          : cob.produto;
+      setDescricaoProdutoNotif(desc);
+    }
+    if (cob.valorNota && Number(cob.valorNota) > 0) {
+      setValorNotaFiscal(
+        Number(cob.valorNota).toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })
+      );
+    }
+    const licRelacionada =
+      (cob.licitacaoId && licitacoes.find(l => Number(l.id) === Number(cob.licitacaoId))) ||
+      licitacoes.find(
+        l =>
+          cob.prefeitura &&
+          l.orgao.trim().toLowerCase() === cob.prefeitura.trim().toLowerCase()
+      );
+    if (licRelacionada) {
+      setLicitacaoVinculadaId(Number(licRelacionada.id));
+      if (licRelacionada.modalidade) setModalidade(licRelacionada.modalidade);
+      const munSug = extrairMunicipioUfSugerido(
+        licRelacionada.orgao,
+        licRelacionada.uf,
+        contatos,
+        licRelacionada.id
+      );
+      if (munSug) setMunicipioUfNotificacao(munSug);
+    } else if (cob.prefeitura) {
+      const munSug = extrairMunicipioUfSugerido(cob.prefeitura, undefined, contatos);
+      if (munSug) setMunicipioUfNotificacao(munSug);
+    }
+  };
+
+  // Função para sincronizar campos com uma licitação selecionada
+  const preencherComLicitacao = (lic: Licitacao) => {
+    const mod = lic.modalidade?.trim() || 'PREGÃO ELETRÔNICO';
+    setModalidade(mod);
+
+    const numEdital = lic.processo_pregao || '';
+    setProcessoEdital(numEdital);
+
+    const orgao = lic.orgao || '';
+    setOrgaoPublico(orgao);
+
+    const licComObjeto = lic as unknown as { objeto?: string };
+    if (licComObjeto.objeto) {
+      setObjetoLicitacao(licComObjeto.objeto);
+    }
+
+    const munSug = extrairMunicipioUfSugerido(orgao, lic.uf, contatos, lic.id);
+    setMunicipioUfNotificacao(munSug);
+
+    // Verifica se há cobrança vinculada a esta licitação para alimentar NF/Produto/Valor/Entrega
+    const cobMatch = cobrancas.find(
+      c =>
+        (c.licitacaoId && Number(c.licitacaoId) === Number(lic.id)) ||
+        (numEdital && c.processo?.trim().toLowerCase() === numEdital.trim().toLowerCase()) ||
+        (orgao && c.prefeitura?.trim().toLowerCase() === orgao.trim().toLowerCase())
+    );
+
+    if (cobMatch) {
+      setCobrancaVinculadaId(String(cobMatch.id));
+      setEmpenhoOuAf(cobMatch.ordemFornecimento || '');
+      setNumeroNotaFiscal(cobMatch.numeroNota || '');
+      setDataEmissaoNf(cobMatch.dataEnvioNota || '');
+      setDataEntregaNotif(cobMatch.dataRealEntrega || cobMatch.dataPrevisaoEntrega || '');
+      setDescricaoProdutoNotif(
+        cobMatch.produto
+          ? cobMatch.quantidade && cobMatch.quantidade > 0
+            ? `${cobMatch.produto} (${cobMatch.quantidade} un.)`
+            : cobMatch.produto
+          : ''
+      );
+      setValorNotaFiscal(
+        cobMatch.valorNota && Number(cobMatch.valorNota) > 0
+          ? Number(cobMatch.valorNota).toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          : ''
+      );
+      return;
+    }
+
+    setCobrancaVinculadaId('');
+    setEmpenhoOuAf('');
+    setNumeroNotaFiscal('');
+    setDataEmissaoNf('');
+    setDataEntregaNotif('');
+
+    // Se não houver cobrança vinculada, busca produtos e valor estimado nos itens da licitação
+    const itensDaLic = itens.filter(i => Number(i.licitacao_id) === Number(lic.id));
+    const itensGanhos = itensDaLic.filter(i => Number(i.valor_ganho) > 0);
+    const itensRef =
+      itensGanhos.length > 0
+        ? itensGanhos
+        : itensDaLic.filter(i => i.selecionado !== false);
+
+    if (itensRef.length > 0) {
+      const resumoProdutos = itensRef
+        .slice(0, 3)
+        .map(i => `${i.descricao_curta}${i.quantidade ? ` (${i.quantidade} un.)` : ''}`)
+        .join(', ');
+      const sufixoMais = itensRef.length > 3 ? ` e mais ${itensRef.length - 3} item(ns)` : '';
+      setDescricaoProdutoNotif(`${resumoProdutos}${sufixoMais}`);
+
+      const somaValor = itensRef.reduce((acc, i) => {
+        const unit =
+          Number(i.valor_ganho) > 0
+            ? Number(i.valor_ganho)
+            : Number(i.valor_unitario) || 0;
+        const qtd = Number(i.quantidade) || 1;
+        return acc + unit * qtd;
+      }, 0);
+      setValorNotaFiscal(
+        somaValor > 0
+          ? somaValor.toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          : ''
+      );
+    } else {
+      setDescricaoProdutoNotif('');
+      setValorNotaFiscal('');
+    }
+  };
+
   // Carrega licitação inicial ou a primeira disponível
   useEffect(() => {
-    if (!aberto) return;
+    if (!aberto) {
+      setCamposFaltantesModal(null);
+      return;
+    }
 
     const lic =
       licitacaoInicial ||
@@ -177,6 +396,9 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
       setProcessoEdital('');
       setOrgaoPublico('');
       setObjetoLicitacao('');
+      setMunicipioUfNotificacao('');
+      setDescricaoProdutoNotif('');
+      setValorNotaFiscal('');
     }
 
     // Sincroniza Responsável Legal e Preposto com os sócios configurados no Papel Timbrado
@@ -200,25 +422,9 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     setPrepostoEmail(timbrado.email || '');
   }, [aberto, licitacaoInicial, licitacoes, timbrado]);
 
-  // Função para sincronizar campos com uma licitação selecionada
-  const preencherComLicitacao = (lic: Licitacao) => {
-    const mod = lic.modalidade?.trim() || 'PREGÃO ELETRÔNICO';
-    setModalidade(mod);
-
-    const numEdital = lic.processo_pregao || '';
-    setProcessoEdital(numEdital);
-
-    const orgao = lic.orgao || '';
-    setOrgaoPublico(orgao);
-
-    const licComObjeto = lic as unknown as { objeto?: string };
-    if (licComObjeto.objeto) {
-      setObjetoLicitacao(licComObjeto.objeto);
-    }
-  };
-
   const handleTrocarAba = (tipo: TipoNovaDeclaracao) => {
     setTipoAtivo(tipo);
+    setCamposFaltantesModal(null);
     if (tipo === 'responsabilidade' && (!numeroAnexo || numeroAnexo === 'ANEXO VIII')) {
       setNumeroAnexo('ANEXO V');
     } else if (tipo === 'trabalho_infantil' && (!numeroAnexo || numeroAnexo === 'ANEXO V')) {
@@ -265,6 +471,17 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
       prepostoTelefone,
       prepostoEmail,
       prepostoOrigemAssinatura,
+      secretariaResponsavel,
+      municipioUfNotificacao,
+      numeroNotaFiscal,
+      dataEmissaoNf,
+      valorNotaFiscal,
+      descricaoProdutoNotif,
+      dataEntregaNotif,
+      processoAdministrativo,
+      contratoOuAta,
+      empenhoOuAf,
+      prazoRespostaNotif,
       textoPersonalizado: modoEdicaoLivre && textoEditado.trim() ? textoEditado : undefined,
     };
   }, [
@@ -290,6 +507,17 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     prepostoTelefone,
     prepostoEmail,
     prepostoOrigemAssinatura,
+    secretariaResponsavel,
+    municipioUfNotificacao,
+    numeroNotaFiscal,
+    dataEmissaoNf,
+    valorNotaFiscal,
+    descricaoProdutoNotif,
+    dataEntregaNotif,
+    processoAdministrativo,
+    contratoOuAta,
+    empenhoOuAf,
+    prazoRespostaNotif,
     modoEdicaoLivre,
     textoEditado,
   ]);
@@ -300,6 +528,32 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     [tipoAtivo, dadosDeclaracao, timbrado]
   );
 
+  const camposFaltantesNotificacao = useMemo(() => {
+    if (tipoAtivo !== 'notificacao_extrajudicial') return [];
+    const faltantes: string[] = [];
+    if (!orgaoPublico.trim()) faltantes.push('orgaoPublico');
+    if (!processoEdital.trim()) faltantes.push('processoEdital');
+    if (!secretariaResponsavel.trim()) faltantes.push('secretariaResponsavel');
+    if (!municipioUfNotificacao.trim()) faltantes.push('municipioUfNotificacao');
+    if (!numeroNotaFiscal.trim()) faltantes.push('numeroNotaFiscal');
+    if (!dataEmissaoNf.trim()) faltantes.push('dataEmissaoNf');
+    if (!valorNotaFiscal.trim()) faltantes.push('valorNotaFiscal');
+    if (!descricaoProdutoNotif.trim()) faltantes.push('descricaoProdutoNotif');
+    if (!dataEntregaNotif.trim()) faltantes.push('dataEntregaNotif');
+    return faltantes;
+  }, [
+    tipoAtivo,
+    orgaoPublico,
+    processoEdital,
+    secretariaResponsavel,
+    municipioUfNotificacao,
+    numeroNotaFiscal,
+    dataEmissaoNf,
+    valorNotaFiscal,
+    descricaoProdutoNotif,
+    dataEntregaNotif,
+  ]);
+
   // Inicializa o texto livre caso o usuário queira editar
   useEffect(() => {
     if (!modoEdicaoLivre) {
@@ -309,8 +563,7 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
 
   if (!aberto) return null;
 
-  // Handler para baixar o PDF
-  const handleBaixarPdf = async () => {
+  const executarDownloadPdf = async () => {
     try {
       setGerandoPdf(true);
       setFeedback('Gerando documento em alta definição...');
@@ -329,6 +582,15 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     }
   };
 
+  // Handler para baixar o PDF (pede campos faltantes na Notificação Extrajudicial antes de gerar)
+  const handleBaixarPdf = async () => {
+    if (tipoAtivo === 'notificacao_extrajudicial' && camposFaltantesNotificacao.length > 0) {
+      setCamposFaltantesModal(camposFaltantesNotificacao);
+      return;
+    }
+    await executarDownloadPdf();
+  };
+
   // Handler para imprimir diretamente a Folha A4
   const handleImprimir = () => {
     window.print();
@@ -341,7 +603,17 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     const rep = timbrado.nomeRepresentante || 'Gustavo Henrique Severino Pinto';
 
     let textoCompleto = '';
-    if (tipoAtivo === 'cadastro_responsavel' && textoCompilado.secoesCadastro) {
+    if (tipoAtivo === 'notificacao_extrajudicial' && textoCompilado.notificacaoExtrajudicial) {
+      const n = textoCompilado.notificacaoExtrajudicial;
+      const tabelaTxt = n.tabelaIdentificacao
+        .map(r => `${r.referencia}: ${r.identificacao}`)
+        .join('\n');
+      const corpoNotif =
+        modoEdicaoLivre && textoEditado.trim()
+          ? textoEditado
+          : textoCompilado.paragrafos.join('\n\n');
+      textoCompleto = `${titulo}\n\nÀ ${n.destinatarioOrgao}\nA/C ${n.destinatarioSecretaria} e do Setor Financeiro\n${n.destinatarioMunicipioUf}\n\nAssunto — Regularização de pagamento da Nota Fiscal nº ${n.assuntoNf}\n\n${tabelaTxt}\n\n${corpoNotif}\n\n${n.cidadeDataLinha}\n\nAtenciosamente,\n\n${n.nomeRepresentante}\n${n.razaoSocial}\nCNPJ nº ${n.cnpj}\n${n.contatoLinha}`;
+    } else if (tipoAtivo === 'cadastro_responsavel' && textoCompilado.secoesCadastro) {
       const blocos = textoCompilado.secoesCadastro
         .map(s => `${s.titulo}\n${s.linhas.map(l => `${l.label} ${l.valor}`).join('\n')}`)
         .join('\n\n');
@@ -403,9 +675,9 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
           </div>
         </div>
 
-        {/* Abas das 7 Declarações Oficiais */}
+        {/* Abas das 8 Declarações & Documentos Oficiais */}
         <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 shrink-0">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {ABAS_DECLARACOES.map(item => {
               const Icone = item.icone;
               const ativa = tipoAtivo === item.tipo;
@@ -833,6 +1105,207 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
               </div>
             )}
 
+            {/* Bloco 3.3: Opções específicas da Notificação Extrajudicial de Cobrança */}
+            {tipoAtivo === 'notificacao_extrajudicial' && (
+              <div className="p-4 rounded-md border border-rose-200 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/20 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-200">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <span>Dados da Notificação Extrajudicial</span>
+                  </div>
+                  {camposFaltantesNotificacao.length > 0 ? (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-700">
+                      {camposFaltantesNotificacao.length} campo(s) pendente(s)
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700">
+                      Tudo preenchido
+                    </span>
+                  )}
+                </div>
+
+                {cobrancas.length > 0 && (
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Puxar Automaticamente de Cobrança Cadastrada (Opcional)
+                    </label>
+                    <select
+                      value={cobrancaVinculadaId}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setCobrancaVinculadaId(val);
+                        const cob = cobrancas.find(c => String(c.id) === val);
+                        if (cob) preencherComCobranca(cob);
+                      }}
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600 cursor-pointer"
+                    >
+                      <option value="">-- Selecionar Cobrança / NF Salva --</option>
+                      {cobrancas.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.numeroNota ? `NF ${c.numeroNota} • ` : ''}
+                          {c.prefeitura} • R$ {(Number(c.valorNota) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Secretaria Responsável (A/C)</span>
+                      {!secretariaResponsavel.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">Preencher</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      value={secretariaResponsavel}
+                      onChange={e => setSecretariaResponsavel(e.target.value)}
+                      placeholder="Ex: Secretaria de Fazenda / Administração"
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Município / UF do Órgão</span>
+                      {!municipioUfNotificacao.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">Preencher</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      value={municipioUfNotificacao}
+                      onChange={e => setMunicipioUfNotificacao(e.target.value)}
+                      placeholder="Ex: Moreira Sales / PR"
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Nº Nota Fiscal</span>
+                      {!numeroNotaFiscal.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">*</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      value={numeroNotaFiscal}
+                      onChange={e => setNumeroNotaFiscal(e.target.value)}
+                      placeholder="Ex: 000125"
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 font-mono focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Emissão da NF</span>
+                      {!dataEmissaoNf.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">*</span>
+                      )}
+                    </label>
+                    <input
+                      type="date"
+                      value={dataEmissaoNf}
+                      onChange={e => setDataEmissaoNf(e.target.value)}
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Valor (R$)</span>
+                      {!valorNotaFiscal.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">*</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      value={valorNotaFiscal}
+                      onChange={e => setValorNotaFiscal(e.target.value)}
+                      placeholder="Ex: 4.850,00"
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 font-mono focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                      <span>Data da Entrega</span>
+                      {!dataEntregaNotif.trim() && (
+                        <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">*</span>
+                      )}
+                    </label>
+                    <input
+                      type="date"
+                      value={dataEntregaNotif}
+                      onChange={e => setDataEntregaNotif(e.target.value)}
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Prazo Formal de Resposta
+                    </label>
+                    <input
+                      type="text"
+                      value={prazoRespostaNotif}
+                      onChange={e => setPrazoRespostaNotif(e.target.value)}
+                      placeholder="5 dias úteis"
+                      className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between mb-1">
+                    <span>Descrição do Produto / Fornecimento</span>
+                    {!descricaoProdutoNotif.trim() && (
+                      <span className="text-[9px] text-amber-700 dark:text-amber-300 font-bold">Preencher</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={descricaoProdutoNotif}
+                    onChange={e => setDescricaoProdutoNotif(e.target.value)}
+                    placeholder="Ex: Equipamentos de informática conforme itens entregues"
+                    className="w-full text-xs p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-rose-200/80 dark:border-rose-800/50 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Identificação Complementar (Opcional)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={processoAdministrativo}
+                      onChange={e => setProcessoAdministrativo(e.target.value)}
+                      placeholder="Proc. Adm. (opcional)"
+                      className="w-full text-[11px] p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                    <input
+                      type="text"
+                      value={contratoOuAta}
+                      onChange={e => setContratoOuAta(e.target.value)}
+                      placeholder="Contrato / Ata (opcional)"
+                      className="w-full text-[11px] p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                    <input
+                      type="text"
+                      value={empenhoOuAf}
+                      onChange={e => setEmpenhoOuAf(e.target.value)}
+                      placeholder="Empenho / AF (opcional)"
+                      className="w-full text-[11px] p-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Bloco 4: Sanfona de Ajuste Manual de Qualificação */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
               <button
@@ -1034,7 +1507,9 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
                   )}
 
                   {/* Identificação de Processo / Promotor (Pedido do Usuário - para declarações normais) */}
-                  {(orgaoPublico || processoEdital) && tipoAtivo !== 'responsabilidade' && (
+                  {(orgaoPublico || processoEdital) &&
+                    tipoAtivo !== 'responsabilidade' &&
+                    tipoAtivo !== 'notificacao_extrajudicial' && (
                     <div className="mb-6 p-2.5 rounded border border-slate-200 bg-slate-50/70 text-xs text-slate-800">
                       {processoEdital && (
                         <div className="font-bold text-[#0F2C59] text-xs">
@@ -1049,114 +1524,235 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
                     </div>
                   )}
 
-                  {/* Anexo se houver (como Anexo V ou Anexo VIII) */}
-                  {textoCompilado.anexoCabecalho && (
-                    <div className="text-center font-bold text-sm tracking-wider text-black mb-3">
-                      {textoCompilado.anexoCabecalho.toUpperCase()}
-                    </div>
-                  )}
+                  {tipoAtivo === 'notificacao_extrajudicial' && textoCompilado.notificacaoExtrajudicial ? (
+                    <div className="space-y-4 text-slate-900 font-sans text-[12px] leading-relaxed">
+                      <h1 className="text-lg sm:text-xl font-bold uppercase text-slate-950 tracking-tight">
+                        {configAtiva.tituloDoc}
+                      </h1>
 
-                  {/* Título Oficial da Declaração */}
-                  <div
-                    className={`text-center font-black uppercase text-black tracking-tight leading-snug px-2 ${
-                      tipoAtivo === 'responsabilidade'
-                        ? 'text-[11px] sm:text-xs mb-3'
-                        : 'text-sm sm:text-base mb-6'
-                    }`}
-                  >
-                    {configAtiva.tituloDoc}
-                  </div>
-
-                  {/* Sub-bloco de Identificação para Declaração de Responsabilidade (conforme modelo Anexo V) */}
-                  {tipoAtivo === 'responsabilidade' && textoCompilado.cabecalhoSubBloco && (
-                    <div className="mb-4 text-xs font-bold text-slate-900 leading-tight">
-                      {textoCompilado.cabecalhoSubBloco.orgao && (
-                        <div>{textoCompilado.cabecalhoSubBloco.orgao}</div>
-                      )}
-                      {textoCompilado.cabecalhoSubBloco.comissao && (
-                        <div>{textoCompilado.cabecalhoSubBloco.comissao}</div>
-                      )}
-                      {textoCompilado.cabecalhoSubBloco.processo && (
-                        <div>{textoCompilado.cabecalhoSubBloco.processo}</div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Corpo Textual da Declaração */}
-                  {tipoAtivo === 'cadastro_responsavel' && textoCompilado.secoesCadastro ? (
-                    <div className="space-y-4 text-xs text-slate-900 font-sans">
-                      {textoCompilado.secoesCadastro.map((secao, idx) => (
-                        <div key={idx} className="space-y-1.5">
-                          <div className="font-bold text-[#0F2C59] text-xs border-b border-slate-300 pb-0.5 uppercase tracking-wide">
-                            {secao.titulo}
-                          </div>
-                          <div className="space-y-1 text-[11.5px] leading-snug">
-                            {secao.linhas.map((linha, lIdx) => (
-                              <div key={lIdx} className="flex flex-wrap gap-1">
-                                <span className="font-bold text-slate-800">{linha.label}</span>
-                                <span className="text-slate-900">{linha.valor}</span>
-                              </div>
-                            ))}
-                          </div>
+                      <div className="text-[12px] font-bold text-slate-800 leading-snug space-y-0.5">
+                        <div>À {textoCompilado.notificacaoExtrajudicial.destinatarioOrgao}</div>
+                        <div>
+                          A/C {textoCompilado.notificacaoExtrajudicial.destinatarioSecretaria} e do Setor Financeiro
                         </div>
-                      ))}
-
-                      <div className="space-y-1.5 pt-1">
-                        <div className="font-bold text-[#0F2C59] text-xs border-b border-slate-300 pb-0.5 uppercase tracking-wide">
-                          4. DECLARAÇÃO DE DESIGNAÇÃO
-                        </div>
-                        <p className="font-serif text-[12px] leading-relaxed text-justify text-slate-900">
-                          {modoEdicaoLivre && textoEditado.trim()
-                            ? textoEditado
-                            : textoCompilado.declaracaoDesignacao}
-                        </p>
+                        <div>{textoCompilado.notificacaoExtrajudicial.destinatarioMunicipioUf}</div>
                       </div>
+
+                      <div className="text-[12px] font-bold text-slate-950 pt-1">
+                        Assunto — Regularização de pagamento da Nota Fiscal nº{' '}
+                        {textoCompilado.notificacaoExtrajudicial.assuntoNf}
+                      </div>
+
+                      {/* Tabela Referência | Identificação */}
+                      <div className="pt-1 pb-2">
+                        <table className="w-full border-collapse text-left text-[11.5px]">
+                          <thead>
+                            <tr className="border-b border-slate-400">
+                              <th className="py-1.5 pr-3 font-bold text-slate-900 w-[48%]">Referência</th>
+                              <th className="py-1.5 pl-2 font-bold text-slate-900">Identificação</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {textoCompilado.notificacaoExtrajudicial.tabelaIdentificacao.map((row, rIdx) => (
+                              <tr key={rIdx} className="border-b border-slate-200">
+                                <td className="py-2 pr-3 text-slate-700 align-top">{row.referencia}</td>
+                                <td className="py-2 pl-2 text-slate-900 font-medium align-top">
+                                  {row.identificacao}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {modoEdicaoLivre && textoEditado.trim() ? (
+                        <div className="space-y-3 text-justify">
+                          {textoEditado.split('\n\n').map((p, idx) => (
+                            <p key={idx}>{renderTextoComNegritoPreview(p)}</p>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="space-y-3 text-[12px] text-slate-900 leading-relaxed">
+                          <p>Prezados Senhores,</p>
+                          <p>
+                            {renderTextoComNegritoPreview(
+                              textoCompilado.notificacaoExtrajudicial.paragrafoAberturaComMarcadores
+                            )}
+                          </p>
+                          <p>
+                            {renderTextoComNegritoPreview(
+                              textoCompilado.notificacaoExtrajudicial.paragrafoEntregaComMarcadores
+                            )}
+                          </p>
+                          <p>{textoCompilado.notificacaoExtrajudicial.introSolicitacao}</p>
+                          <ol className="list-decimal pl-7 space-y-2">
+                            {textoCompilado.notificacaoExtrajudicial.itensSolicitadosComMarcadores.map(
+                              (itemTxt, iIdx) => (
+                                <li key={iIdx}>{renderTextoComNegritoPreview(itemTxt)}</li>
+                              )
+                            )}
+                          </ol>
+                          <p>
+                            {renderTextoComNegritoPreview(
+                              textoCompilado.notificacaoExtrajudicial.paragrafoPrazoComMarcadores
+                            )}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div
-                      className={`text-justify text-slate-900 ${
-                        tipoAtivo === 'responsabilidade'
-                          ? 'space-y-2 text-[10px] sm:text-[11px] leading-snug'
-                          : 'space-y-4 text-xs sm:text-[13px] leading-relaxed'
-                      }`}
-                    >
-                      {(modoEdicaoLivre && textoEditado.trim()
-                        ? textoEditado.split('\n\n')
-                        : textoCompilado.paragrafos
-                      ).map((p, idx) => {
-                        const isBullet = p.startsWith('➤');
-                        return (
-                          <p
-                            key={idx}
-                            className={`font-serif ${
-                              isBullet
-                                ? 'pl-3 -indent-3 mb-2'
-                                : tipoAtivo === 'inexistencia_parentes'
-                                ? 'mb-2'
-                                : 'indent-8'
-                            }`}
-                          >
-                            {p}
-                          </p>
-                        );
-                      })}
-
-                      {/* Bloco de Ressalva para Menor Aprendiz */}
-                      {textoCompilado.ressalvaTexto && (
-                        <div className="pt-3 font-serif pl-8 space-y-1">
-                          <div className="font-bold text-slate-900 text-xs">
-                            Ressalva: emprega menor, a partir de quatorze anos, na condição de aprendiz ( {ressalvaAprendiz ? 'X' : '   '} )
-                          </div>
-                          <div className="text-[11px] text-slate-600 italic">
-                            (assinalar com &quot;x&quot; a ressalva acima, caso verdadeira)
-                          </div>
+                    <>
+                      {/* Anexo se houver (como Anexo V ou Anexo VIII) */}
+                      {textoCompilado.anexoCabecalho && (
+                        <div className="text-center font-bold text-sm tracking-wider text-black mb-3">
+                          {textoCompilado.anexoCabecalho.toUpperCase()}
                         </div>
                       )}
-                    </div>
+
+                      {/* Título Oficial da Declaração */}
+                      <div
+                        className={`text-center font-black uppercase text-black tracking-tight leading-snug px-2 ${
+                          tipoAtivo === 'responsabilidade'
+                            ? 'text-[11px] sm:text-xs mb-3'
+                            : 'text-sm sm:text-base mb-6'
+                        }`}
+                      >
+                        {configAtiva.tituloDoc}
+                      </div>
+
+                      {/* Sub-bloco de Identificação para Declaração de Responsabilidade (conforme modelo Anexo V) */}
+                      {tipoAtivo === 'responsabilidade' && textoCompilado.cabecalhoSubBloco && (
+                        <div className="mb-4 text-xs font-bold text-slate-900 leading-tight">
+                          {textoCompilado.cabecalhoSubBloco.orgao && (
+                            <div>{textoCompilado.cabecalhoSubBloco.orgao}</div>
+                          )}
+                          {textoCompilado.cabecalhoSubBloco.comissao && (
+                            <div>{textoCompilado.cabecalhoSubBloco.comissao}</div>
+                          )}
+                          {textoCompilado.cabecalhoSubBloco.processo && (
+                            <div>{textoCompilado.cabecalhoSubBloco.processo}</div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Corpo Textual da Declaração */}
+                      {tipoAtivo === 'cadastro_responsavel' && textoCompilado.secoesCadastro ? (
+                        <div className="space-y-4 text-xs text-slate-900 font-sans">
+                          {textoCompilado.secoesCadastro.map((secao, idx) => (
+                            <div key={idx} className="space-y-1.5">
+                              <div className="font-bold text-[#0F2C59] text-xs border-b border-slate-300 pb-0.5 uppercase tracking-wide">
+                                {secao.titulo}
+                              </div>
+                              <div className="space-y-1 text-[11.5px] leading-snug">
+                                {secao.linhas.map((linha, lIdx) => (
+                                  <div key={lIdx} className="flex flex-wrap gap-1">
+                                    <span className="font-bold text-slate-800">{linha.label}</span>
+                                    <span className="text-slate-900">{linha.valor}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+
+                          <div className="space-y-1.5 pt-1">
+                            <div className="font-bold text-[#0F2C59] text-xs border-b border-slate-300 pb-0.5 uppercase tracking-wide">
+                              4. DECLARAÇÃO DE DESIGNAÇÃO
+                            </div>
+                            <p className="font-serif text-[12px] leading-relaxed text-justify text-slate-900">
+                              {modoEdicaoLivre && textoEditado.trim()
+                                ? textoEditado
+                                : textoCompilado.declaracaoDesignacao}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className={`text-justify text-slate-900 ${
+                            tipoAtivo === 'responsabilidade'
+                              ? 'space-y-2 text-[10px] sm:text-[11px] leading-snug'
+                              : 'space-y-4 text-xs sm:text-[13px] leading-relaxed'
+                          }`}
+                        >
+                          {(modoEdicaoLivre && textoEditado.trim()
+                            ? textoEditado.split('\n\n')
+                            : textoCompilado.paragrafos
+                          ).map((p, idx) => {
+                            const isBullet = p.startsWith('➤');
+                            return (
+                              <p
+                                key={idx}
+                                className={`font-serif ${
+                                  isBullet
+                                    ? 'pl-3 -indent-3 mb-2'
+                                    : tipoAtivo === 'inexistencia_parentes'
+                                    ? 'mb-2'
+                                    : 'indent-8'
+                                }`}
+                              >
+                                {p}
+                              </p>
+                            );
+                          })}
+
+                          {/* Bloco de Ressalva para Menor Aprendiz */}
+                          {textoCompilado.ressalvaTexto && (
+                            <div className="pt-3 font-serif pl-8 space-y-1">
+                              <div className="font-bold text-slate-900 text-xs">
+                                Ressalva: emprega menor, a partir de quatorze anos, na condição de aprendiz ( {ressalvaAprendiz ? 'X' : '   '} )
+                              </div>
+                              <div className="text-[11px] text-slate-600 italic">
+                                (assinalar com &quot;x&quot; a ressalva acima, caso verdadeira)
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
                 {/* Base da Folha: Local, Data e Assinaturas */}
+                {tipoAtivo === 'notificacao_extrajudicial' && textoCompilado.notificacaoExtrajudicial ? (
+                  <div className="relative z-10 pt-5 mt-5">
+                    <div className="font-bold text-[12px] text-slate-950 mb-4">
+                      {textoCompilado.notificacaoExtrajudicial.cidadeDataLinha}
+                    </div>
+                    <div className="text-[12px] text-slate-900 mb-2">Atenciosamente,</div>
+                    {timbrado.assinaturaImagem && timbrado.assinaturaImagem.startsWith('data:image') && (
+                      <div className="h-14 flex items-end mb-1.5">
+                        <img
+                          src={timbrado.assinaturaImagem}
+                          alt="Assinatura"
+                          className="max-h-14 max-w-[190px] object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="text-[11.5px] font-bold text-slate-950 leading-snug space-y-0.5">
+                      <div className="uppercase">
+                        {textoCompilado.notificacaoExtrajudicial.nomeRepresentante}
+                      </div>
+                      <div>{textoCompilado.notificacaoExtrajudicial.razaoSocial}</div>
+                      <div>CNPJ nº {textoCompilado.notificacaoExtrajudicial.cnpj}</div>
+                      <div>{textoCompilado.notificacaoExtrajudicial.contatoLinha}</div>
+                    </div>
+
+                    {/* Rodapé Oficial */}
+                    <div className="mt-6 pt-3 border-t border-slate-200 text-center text-[10px] text-slate-400">
+                      {timbrado.rodapeImagem && timbrado.rodapeImagem.startsWith('data:image') ? (
+                        <img
+                          src={timbrado.rodapeImagem}
+                          alt="Rodapé Timbrado"
+                          className="w-full object-contain max-h-[18mm]"
+                        />
+                      ) : (
+                        <span>
+                          Documento emitido eletronicamente via Sistema GWS GLOBAL • CNPJ{' '}
+                          {timbrado.cnpj || '53.080.207/0001-80'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
                 <div
                   className={`relative z-10 pt-4 ${
                     tipoAtivo === 'responsabilidade' || tipoAtivo === 'cadastro_responsavel' ? 'mt-6' : 'mt-12'
@@ -1282,11 +1878,214 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
                     )}
                   </div>
                 </div>
+                )}
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Modal solicitado na hora de baixar quando faltam dados na Notificação Extrajudicial */}
+      {camposFaltantesModal && camposFaltantesModal.length > 0 && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/70 flex items-center justify-center p-4"
+          onClick={() => setCamposFaltantesModal(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-lg max-w-lg w-full overflow-hidden shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-rose-950 dark:bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold">Complete as informações para baixar</h3>
+                  <p className="text-[11px] text-slate-300">
+                    Os dados abaixo não constavam no sistema e são necessários para finalizar a Notificação.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCamposFaltantesModal(null)}
+                className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto text-xs">
+              {camposFaltantesModal.includes('orgaoPublico') && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                    Prefeitura ou Órgão Contratante
+                  </label>
+                  <input
+                    type="text"
+                    value={orgaoPublico}
+                    onChange={e => setOrgaoPublico(e.target.value)}
+                    placeholder="Ex: Prefeitura Municipal de Moreira Sales - PR"
+                    className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+              )}
+
+              {camposFaltantesModal.includes('processoEdital') && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                    Número do Processo / Pregão
+                  </label>
+                  <input
+                    type="text"
+                    value={processoEdital}
+                    onChange={e => setProcessoEdital(e.target.value)}
+                    placeholder="Ex: Nº 14/2026"
+                    className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+              )}
+
+              {camposFaltantesModal.includes('secretariaResponsavel') && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                    Secretaria Responsável (A/C)
+                  </label>
+                  <input
+                    type="text"
+                    value={secretariaResponsavel}
+                    onChange={e => setSecretariaResponsavel(e.target.value)}
+                    placeholder="Ex: Secretaria Municipal de Administração"
+                    className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+              )}
+
+              {camposFaltantesModal.includes('municipioUfNotificacao') && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                    Município / UF do Órgão
+                  </label>
+                  <input
+                    type="text"
+                    value={municipioUfNotificacao}
+                    onChange={e => setMunicipioUfNotificacao(e.target.value)}
+                    placeholder="Ex: Moreira Sales / PR"
+                    className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {camposFaltantesModal.includes('numeroNotaFiscal') && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                      Número da Nota Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={numeroNotaFiscal}
+                      onChange={e => setNumeroNotaFiscal(e.target.value)}
+                      placeholder="Ex: 000125"
+                      className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                )}
+
+                {camposFaltantesModal.includes('valorNotaFiscal') && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                      Valor da Nota Fiscal (R$)
+                    </label>
+                    <input
+                      type="text"
+                      value={valorNotaFiscal}
+                      onChange={e => setValorNotaFiscal(e.target.value)}
+                      placeholder="Ex: 4.850,00"
+                      className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                )}
+
+                {camposFaltantesModal.includes('dataEmissaoNf') && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                      Data de Emissão da NF
+                    </label>
+                    <input
+                      type="date"
+                      value={dataEmissaoNf}
+                      onChange={e => setDataEmissaoNf(e.target.value)}
+                      className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                )}
+
+                {camposFaltantesModal.includes('dataEntregaNotif') && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                      Data da Entrega
+                    </label>
+                    <input
+                      type="date"
+                      value={dataEntregaNotif}
+                      onChange={e => setDataEntregaNotif(e.target.value)}
+                      className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {camposFaltantesModal.includes('descricaoProdutoNotif') && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-slate-200 block mb-1">
+                    Descrição do Produto / Fornecimento
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={descricaoProdutoNotif}
+                    onChange={e => setDescricaoProdutoNotif(e.target.value)}
+                    placeholder="Descreva os itens/produtos fornecidos..."
+                    className="w-full p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-rose-600"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  setCamposFaltantesModal(null);
+                  await executarDownloadPdf();
+                }}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+              >
+                Baixar mesmo sem preencher
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCamposFaltantesModal(null)}
+                  className="px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setCamposFaltantesModal(null);
+                    await executarDownloadPdf();
+                  }}
+                  className="px-4 py-2 rounded-md bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>Confirmar e Baixar PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -3,7 +3,7 @@ import { FileDown, FileText, Building2, Printer, Sliders, Calendar, Clock, Shiel
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig } from '../types';
 import { formatarMoeda, valorPorExtensoPtBr, formatarDataExtensoPtBr, converterParaFormatoInputDate } from '../utils/numberToWordsPtBr';
 import { TIMBRADO_PADRAO } from '../utils/storage';
-import { limparTextoDescricaoTecnica } from '../utils/sanitizarDescricao';
+import { extrairBlocosDescricaoFormatada } from '../utils/sanitizarDescricao';
 
 interface VisualizarPdfTabProps {
   licitacao: Licitacao | undefined;
@@ -99,57 +99,45 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
   const dataFormatadaTexto = formatarDataExtensoPtBr(dataEmissaoLocal, cidadeLocal);
 
   const renderDescricaoFormatada = (texto: string) => {
-    const textoLimpo = limparTextoDescricaoTecnica(texto);
-    if (!textoLimpo || !textoLimpo.trim()) return null;
-    const textoNormalizado = textoLimpo.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const linhasRaw = textoNormalizado.split('\n');
-
-    let splitLines: string[] = [];
-    if (linhasRaw.length === 1 && (linhasRaw[0].includes(' • ') || linhasRaw[0].includes(' ; '))) {
-      splitLines = linhasRaw[0].split(/\s+[•;]\s+/).map(s => s.trim()).filter(Boolean);
-    } else {
-      splitLines = linhasRaw;
-    }
-
-    const linhasValidas = splitLines.filter(l => l.trim().length > 0);
-    const ehListaTopicos = linhasValidas.length > 1;
+    const blocos = extrairBlocosDescricaoFormatada(texto);
+    if (blocos.length === 0) return null;
 
     return (
       <div className="space-y-2">
-        {splitLines.map((linha, idx) => {
-          const linhaTrim = linha.trim();
-          if (!linhaTrim) {
+        {blocos.map((bloco, idx) => {
+          if (bloco.tipo === 'vazio') {
             return <div key={idx} className="h-1.5" />;
           }
 
-          const matchBullet = linhaTrim.match(/^([•\-\*–—\>]|\d+[\.\)])\s*(.*)$/);
-          const ehTopico = !!matchBullet || ehListaTopicos || /^[^:]{2,30}:\s+/.test(linhaTrim);
-          const textoSemMarcador = matchBullet ? matchBullet[2].trim() : linhaTrim;
-
-          // Padrão Rótulo: Conteúdo
-          const matchColon = textoSemMarcador.match(/^([^:]{2,30}:)\s*(.*)$/);
-
           return (
             <div key={idx} className="flex items-start gap-2.5 text-[12pt] text-slate-800 leading-relaxed font-sans">
-              {ehTopico ? (
-                matchBullet && /^\d+[\.\)]$/.test(matchBullet[1]) ? (
+              {bloco.tipo === 'topico' ? (
+                bloco.marcador && /^\d+[\.\)]$/.test(bloco.marcador) ? (
                   <span className="font-bold text-[#0F2C59] text-[12pt] shrink-0 font-mono mt-0.5">
-                    {matchBullet[1]}
+                    {bloco.marcador}
                   </span>
                 ) : (
                   <span className="w-2 h-2 rounded-full bg-[#0F2C59] mt-2 shrink-0" />
                 )
               ) : null}
 
-              <div className="flex-1">
-                {matchColon ? (
-                  <>
-                    <strong className="font-bold text-[#0F2C59] mr-1.5">{matchColon[1]}</strong>
-                    <span className="text-slate-700">{matchColon[2]}</span>
-                  </>
-                ) : (
-                  <span className="text-slate-700">{textoSemMarcador}</span>
-                )}
+              <div className="flex-1 text-slate-700">
+                {bloco.runs.map((run, rIdx) => {
+                  const classes = [
+                    run.bold ? 'font-bold' : '',
+                    run.italic ? 'italic' : '',
+                    run.underline ? 'underline underline-offset-2' : '',
+                    run.isRotuloDestaque ? 'text-[#0F2C59]' : 'text-slate-700',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+
+                  return (
+                    <span key={rIdx} className={classes}>
+                      {run.text}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           );
@@ -626,7 +614,7 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
                       </div>
 
                       {/* Imagem do Item Centralizada em Cima */}
-                      <div className="flex justify-center my-1">
+                      <div className="flex justify-center mt-1 mb-3">
                         <div className="w-64 h-44 sm:w-72 sm:h-48 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center overflow-hidden p-3 shadow-2xs">
                           {it.caminho_imagem ? (
                             <img
@@ -644,7 +632,7 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
                       </div>
 
                       {/* Especificações Técnicas Completas em Baixo */}
-                      <div className="space-y-2 pt-2 border-t border-slate-100">
+                      <div className="space-y-2.5 pt-4 border-t border-slate-100">
                         <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                           <FileText className="w-3.5 h-3.5 text-[#0F2C59]" />
                           Especificações Técnicas Completas do Item:

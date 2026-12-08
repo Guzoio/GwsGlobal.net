@@ -42,9 +42,10 @@ import {
   parseMoedaBrasileira,
   formatarNumeroPtBr,
 } from '../utils/numberToWordsPtBr';
-import { limparTextoDescricaoTecnica } from '../utils/sanitizarDescricao';
+import { limparTextoDescricaoTecnica, extrairTextoPuroDescricao } from '../utils/sanitizarDescricao';
 import { redimensionarEComprimirImagem, obterLicitacoes } from '../utils/storage';
 import { ModalLucroItem } from './ModalLucroItem';
+import { EditorDescricaoTecnica } from './EditorDescricaoTecnica';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { DadosCalculadoraEnviar } from './CalculadoraOfertaDrawer';
 
@@ -593,7 +594,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
       setNotificacao({ tipo: 'erro', texto: 'Selecione uma licitação válida.' });
       return;
     }
-    if (!descricaoCurta.trim() || !descricaoTecnica.trim() || !marca.trim()) {
+    if (!descricaoCurta.trim() || !extrairTextoPuroDescricao(descricaoTecnica).trim() || !marca.trim()) {
       setNotificacao({ tipo: 'erro', texto: 'Preencha o título, a descrição técnica e a marca do produto.' });
       return;
     }
@@ -1002,13 +1003,10 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
                 )}
               </button>
             </div>
-            <textarea
-              required
-              rows={5}
+            <EditorDescricaoTecnica
               value={descricaoTecnica}
-              onChange={e => setDescricaoTecnica(e.target.value)}
-              placeholder="Cole ou digite aqui a descrição técnica formatada do produto (use Enter para quebrar linha ou criar novo parágrafo)..."
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-md focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 leading-relaxed font-sans"
+              onChange={setDescricaoTecnica}
+              placeholder="Cole ou digite aqui a descrição técnica formatada do produto (negrito, itálico, sublinhado, listas ou Enter para novo parágrafo)..."
             />
 
             {/* Diretório de Links Reservas */}

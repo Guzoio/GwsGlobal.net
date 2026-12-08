@@ -1288,8 +1288,8 @@ export default function App() {
     try {
       mostrarToast(`Gerando proposta em PDF com ${itensDaLic.length} item(ns) selecionado(s)...`);
       const blob = await gerarArquivoPdf(licAtual, itensDaLic, timbradoConfig);
-      const sanitizado = licAtual.processo_pregao.replace(/[/\\?%*:|"<>]/g, '_');
-      const nomeArquivo = `Proposta_Comercial_${sanitizado}.pdf`;
+      const sanitizado = (licAtual.processo_pregao || 'sem_numero').replace(/[/\\?%*:|"<>]/g, '_').trim();
+      const nomeArquivo = `Proposta+catalogo ${sanitizado}.pdf`;
       baixarBlobPdf(blob, nomeArquivo);
       mostrarToast('Documento PDF gerado e baixado com sucesso!');
     } catch (err) {
@@ -1435,7 +1435,7 @@ export default function App() {
         timbrado={timbradoConfig || obterPapelTimbradoConfig()}
       />
 
-      {/* Modal das Novas Declarações Oficiais (ME/EPP, Habilitação, Fatos Impeditivos, Mão de Obra Infantil) */}
+      {/* Modal das Novas Declarações Oficiais (ME/EPP, Habilitação, Fatos Impeditivos, Mão de Obra Infantil, Notificação Extrajudicial) */}
       <ModalNovasDeclaracoes
         aberto={modalNovasDeclaracoesAberto}
         onFechar={() => setModalNovasDeclaracoesAberto(false)}
@@ -1447,6 +1447,9 @@ export default function App() {
           null
         }
         timbrado={timbradoConfig || obterPapelTimbradoConfig()}
+        cobrancas={cobrancas}
+        itens={itens}
+        contatos={contatos}
       />
 
       {/* Modal Console CMD de Configurações & Administração (Altera Data de Cadastro, ID, Órgão e executa comandos) */}
