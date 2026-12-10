@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { PlusCircle, Building2, Calendar, FileText, MapPin, Globe, AlertTriangle, Check, Pipette } from 'lucide-react';
-import { ModalidadeLic, Licitacao, PlataformaLicitacao } from '../types';
+import { ModalidadeLic, Licitacao, PlataformaLicitacao, CapagEnte } from '../types';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { encontrarLicitacaoDuplicada } from '../utils/numberToWordsPtBr';
+import { consultarCapagEmLoteApi, obterSemaforoCapag } from '../utils/capagHelper';
+import { SemaforoTopoResultado } from './SemaforoCapagIndicador';
 import {
   CORES_RESPONSAVEIS,
   CorResponsavelId,
@@ -55,6 +57,52 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
     sugerirProximaCorResponsavel(responsaveis, coresResponsaveis)
   );
   const [erro, setErro] = useState('');
+  const [capagPreview, setCapagPreview] = useState<CapagEnte | null>(null);
+  const [consultandoCapag, setConsultandoCapag] = useState(false);
+
+  // Consulta automática da CAPAG enquanto o usuário digita o órgão/prefeitura
+  useEffect(() => {
+    const termo = orgao.trim();
+    if (termo.length < 4) {
+      setCapagPreview(null);
+      setConsultandoCapag(false);
+      return;
+    }
+
+    let ativo = true;
+    setConsultandoCapag(true);
+    const timer = setTimeout(() => {
+      consultarCapagEmLoteApi([
+        {
+          id: 'preview',
+          orgao: termo,
+          uf: ufModificadaManualmente ? ufSelecionada : undefined,
+        },
+      ])
+        .then(res => {
+          if (!ativo) return;
+          const resultado = res.resultados['preview'];
+          const encontrado = resultado?.match || null;
+          setCapagPreview(encontrado);
+          if (encontrado?.uf && !ufModificadaManualmente) {
+            setUfSelecionada(encontrado.uf);
+          }
+        })
+        .catch(() => {
+          if (ativo) {
+            setCapagPreview(null);
+          }
+        })
+        .finally(() => {
+          if (ativo) setConsultandoCapag(false);
+        });
+    }, 260);
+
+    return () => {
+      ativo = false;
+      clearTimeout(timer);
+    };
+  }, [orgao, ufSelecionada, ufModificadaManualmente]);
 
   // Sincroniza se a lista de responsáveis for atualizada externamente
   useEffect(() => {
@@ -129,6 +177,8 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
     setUfModificadaManualmente(false);
     setResponsavelCustom('');
     setIsModoOutro(false);
+    setCapagPreview(null);
+    setConsultandoCapag(false);
   };
 
   return (
@@ -212,11 +262,18 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                PROMOTOR
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                  PROMOTOR
+                </label>
+                <SemaforoTopoResultado
+                  carregando={consultandoCapag}
+                  ente={capagPreview}
+                  termoDigitado={orgao}
+                />
+              </div>
               <div className="relative">
-                <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   required
@@ -229,8 +286,13 @@ export const CadastrarLicitacaoTab: React.FC<CadastrarLicitacaoTabProps> = ({
                       setUfSelecionada(detectada);
                     }
                   }}
-                  placeholder="Ex: Tribunal de Justiça de São Paulo / Prefeitura Municipal"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 transition-colors"
+                  placeholder="Ex: Prefeitura Municipal de Timóteo / Campinas - SP"
+                  className={`w-full pl-10 pr-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-900 border rounded-md text-slate-900 dark:text-white focus:outline-hidden transition-colors ${
+                    capagPreview
+                      ? obterSemaforoCapag(capagPreview.capag).inputBorderClasses ||
+                        'border-slate-200 dark:border-slate-700 focus:border-[#0F2C59] dark:focus:border-blue-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:border-[#0F2C59] dark:focus:border-blue-500'
+                  }`}
                 />
               </div>
             </div>

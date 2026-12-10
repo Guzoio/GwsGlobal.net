@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   Search,
@@ -10,7 +10,9 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { ContatoPrefeitura, Licitacao } from '../types';
+import { ContatoPrefeitura, Licitacao, CapagEnte } from '../types';
+import { consultarCapagEmLoteApi, obterSemaforoCapag } from '../utils/capagHelper';
+import { SemaforoTopoResultado } from './SemaforoCapagIndicador';
 
 interface ContatosTabProps {
   contatos: ContatoPrefeitura[];
@@ -77,6 +79,58 @@ export const ContatosTab: React.FC<ContatosTabProps> = ({
   const [formRamal, setFormRamal] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formFavorito, setFormFavorito] = useState(false);
+  const [capagPreview, setCapagPreview] = useState<CapagEnte | null>(null);
+  const [consultandoCapag, setConsultandoCapag] = useState(false);
+
+  // Consulta automática da CAPAG enquanto digita o nome da Prefeitura no cadastro de contato
+  useEffect(() => {
+    if (!modalAberto) {
+      setCapagPreview(null);
+      setConsultandoCapag(false);
+      return;
+    }
+
+    const termo = formPrefeitura.trim();
+    if (termo.length < 4) {
+      setCapagPreview(null);
+      setConsultandoCapag(false);
+      return;
+    }
+
+    const matchUfCidade = formCidadeUf
+      .toUpperCase()
+      .match(/\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
+
+    let ativo = true;
+    setConsultandoCapag(true);
+    const timer = setTimeout(() => {
+      consultarCapagEmLoteApi([
+        {
+          id: 'contato_preview',
+          orgao: termo,
+          uf: matchUfCidade ? matchUfCidade[1] : undefined,
+        },
+      ])
+        .then(res => {
+          if (!ativo) return;
+          const resultado = res.resultados['contato_preview'];
+          setCapagPreview(resultado?.match || null);
+        })
+        .catch(() => {
+          if (ativo) {
+            setCapagPreview(null);
+          }
+        })
+        .finally(() => {
+          if (ativo) setConsultandoCapag(false);
+        });
+    }, 260);
+
+    return () => {
+      ativo = false;
+      clearTimeout(timer);
+    };
+  }, [modalAberto, formPrefeitura, formCidadeUf]);
 
   // Lista de prefeituras únicas já existentes no CRM para auto-completar
   const prefeiturasCrm = useMemo(() => {
@@ -479,9 +533,16 @@ export const ContatosTab: React.FC<ContatosTabProps> = ({
             <form onSubmit={handleSalvarForm} className="p-5 space-y-3.5">
               {/* Nome da Prefeitura */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Nome da Prefeitura / Órgão <span className="text-rose-500">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                    Nome da Prefeitura / Órgão <span className="text-rose-500">*</span>
+                  </label>
+                  <SemaforoTopoResultado
+                    carregando={consultandoCapag}
+                    ente={capagPreview}
+                    termoDigitado={formPrefeitura}
+                  />
+                </div>
                 <input
                   type="text"
                   list="lista-prefeituras-crm"
@@ -489,7 +550,12 @@ export const ContatosTab: React.FC<ContatosTabProps> = ({
                   value={formPrefeitura}
                   onChange={e => setFormPrefeitura(e.target.value)}
                   placeholder="Ex: Prefeitura Municipal de Cerqueira César"
-                  className="w-full px-3 py-2 text-xs rounded-md bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-hidden focus:border-emerald-500"
+                  className={`w-full px-3 py-2 text-xs rounded-md bg-slate-50 dark:bg-slate-900/60 border text-slate-900 dark:text-white focus:outline-hidden transition-colors ${
+                    capagPreview
+                      ? obterSemaforoCapag(capagPreview.capag).inputBorderClasses ||
+                        'border-slate-200 dark:border-slate-700 focus:border-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:border-emerald-500'
+                  }`}
                 />
                 <datalist id="lista-prefeituras-crm">
                   {prefeiturasCrm.map((p, i) => (

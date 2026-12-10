@@ -25,6 +25,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  Landmark,
 } from 'lucide-react';
 import { PalavraDoDiaCard } from './PalavraDoDiaCard';
 import { TipoNovaDeclaracao } from '../utils/novasDeclaracoesPdf';
@@ -379,6 +380,55 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
                 </div>
+              </button>
+
+              {/* Botão CAPAG (Capacidade de Pagamento das Prefeituras - Tesouro Nacional) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAbaAtiva('capag');
+                  onFecharMobile();
+                }}
+                className={`relative w-full group flex items-center justify-between p-2.5 rounded-md transition-colors duration-150 cursor-pointer text-left border ${
+                  abaAtiva === 'capag'
+                    ? 'bg-[#0F2C59] dark:bg-blue-600 text-white border-[#0F2C59] dark:border-blue-600 font-medium'
+                    : 'bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`p-2 rounded-md transition-colors shrink-0 ${
+                      abaAtiva === 'capag'
+                        ? 'bg-white/15 text-white'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    <Landmark className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate leading-tight flex items-center gap-1.5">
+                      <span>CAPAG Prefeituras</span>
+                    </div>
+                    <div
+                      className={`text-[10px] truncate mt-0.5 leading-none ${
+                        abaAtiva === 'capag'
+                          ? 'text-blue-100'
+                          : 'text-slate-500 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                      }`}
+                    >
+                      Nota de pagamento STN
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ml-2 ${
+                    abaAtiva === 'capag'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  STN
+                </span>
               </button>
 
               {/* Botão Documentos Oficiais (Retrátil Independente) */}

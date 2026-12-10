@@ -37,10 +37,11 @@ import {
   ChevronRight,
   MoreVertical,
 } from 'lucide-react';
-import { Licitacao, ItemLicitacao, PapelTimbradoConfig, PlataformaLicitacao } from '../types';
+import { Licitacao, ItemLicitacao, PapelTimbradoConfig, PlataformaLicitacao, CapagEnte, CapagLoteMatch } from '../types';
 import { formatarMoeda, compararLicitacoesPorDataCadastroDesc } from '../utils/numberToWordsPtBr';
 import { obterPapelTimbradoConfig } from '../utils/storage';
 import { obterEstiloCorResponsavel } from '../utils/responsaveisCores';
+import { interpretarNotaCapag, obterSemaforoCapag } from '../utils/capagHelper';
 import { ModalDeclaracaoUnificada } from './ModalDeclaracaoUnificada';
 
 const HISTORICO_FILTROS_SESSION_KEY = 'gws_historico_filtros_sessao';
@@ -110,6 +111,8 @@ interface HistoricoTabProps {
   onAtualizarDataCadastro?: (licId: number, novaData: string) => void;
   onAbrirConsoleCmd?: () => void;
   onAtualizarPlataforma?: (id: number, novaPlataforma: 'BLL' | 'BNC') => void;
+  capagPorOrgao?: Record<string, CapagLoteMatch>;
+  onInspecionarCapag?: (ente: CapagEnte, orgaoOriginal?: string, alternativas?: CapagEnte[]) => void;
 }
 
 export const HistoricoTab: React.FC<HistoricoTabProps> = ({
@@ -137,6 +140,8 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
   onAtualizarDataCadastro,
   onAbrirConsoleCmd,
   onAtualizarPlataforma,
+  capagPorOrgao = {},
+  onInspecionarCapag,
 }) => {
   const filtrosIniciais = useMemo(() => lerFiltrosSessaoLocal(), []);
   const [busca, setBusca] = useState<string>(() => filtrosIniciais.busca || '');
@@ -893,8 +898,42 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                           <span>{plat}</span>
                         </button>
                       </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white max-w-xs truncate">
-                        {lic.orgao}
+                      <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white max-w-sm">
+                        {(() => {
+                          const matchData = capagPorOrgao[(lic.orgao || '').trim().toLowerCase()];
+                          const ente = matchData?.match;
+                          if (!ente) {
+                            return <div className="truncate">{lic.orgao}</div>;
+                          }
+                          const infoCapag = interpretarNotaCapag(ente.capag);
+                          const semaforo = obterSemaforoCapag(ente.capag);
+                          const dotClass =
+                            semaforo.cor === 'verde'
+                              ? 'bg-emerald-500'
+                              : semaforo.cor === 'amarelo'
+                              ? 'bg-amber-400'
+                              : semaforo.cor === 'vermelho'
+                              ? 'bg-rose-500'
+                              : 'bg-slate-400';
+                          return (
+                            <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onInspecionarCapag?.(ente, lic.orgao, matchData?.alternativas || [])
+                                }
+                                className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-black rounded border cursor-pointer hover:opacity-85 transition-opacity ${semaforo.bannerClasses}`}
+                                title={`${infoCapag.vereditoPagamento} (${ente.nome}/${ente.uf}) — Clique para ver Raio-X completo`}
+                              >
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+                                <span>{ente.capag}</span>
+                              </button>
+                              <span className="truncate" title={lic.orgao}>
+                                {lic.orgao}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300 font-medium">
                         {lic.processo_pregao}

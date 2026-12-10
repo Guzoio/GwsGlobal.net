@@ -26,7 +26,7 @@ import {
   TrendingUp,
   User,
 } from 'lucide-react';
-import { Cobranca, Licitacao, ContatoPrefeitura, TipoContagemDias, EventoInicioLiquidacao, EventoInicioPagamento } from '../types';
+import { Cobranca, Licitacao, ContatoPrefeitura, TipoContagemDias, EventoInicioLiquidacao, EventoInicioPagamento, CapagEnte, CapagLoteMatch } from '../types';
 import {
   analisarCobranca,
   formatarDataPtBr,
@@ -34,6 +34,7 @@ import {
   diferencaEmDiasParaHoje,
 } from '../utils/cobrancasCalculo';
 import { formatarMoeda } from '../utils/numberToWordsPtBr';
+import { interpretarNotaCapag, obterSemaforoCapag } from '../utils/capagHelper';
 
 interface CobrancasTabProps {
   cobrancas: Cobranca[];
@@ -45,6 +46,8 @@ interface CobrancasTabProps {
   onSalvarCobranca: (cobranca: Cobranca) => Promise<void> | void;
   onExcluirCobranca: (cobrancaId: string) => Promise<void> | void;
   onLimparDestaque?: () => void;
+  capagPorOrgao?: Record<string, CapagLoteMatch>;
+  onInspecionarCapag?: (ente: CapagEnte, orgaoOriginal?: string, alternativas?: CapagEnte[]) => void;
 }
 
 export const CobrancasTab: React.FC<CobrancasTabProps> = ({
@@ -57,6 +60,8 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
   onSalvarCobranca,
   onExcluirCobranca,
   onLimparDestaque,
+  capagPorOrgao = {},
+  onInspecionarCapag,
 }) => {
   // Estados de interface
   const [busca, setBusca] = useState('');
@@ -654,6 +659,38 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
+                        {(() => {
+                          const matchData = capagPorOrgao[(cobranca.prefeitura || '').trim().toLowerCase()];
+                          const ente = matchData?.match;
+                          if (!ente) return null;
+                          const infoCapag = interpretarNotaCapag(ente.capag);
+                          const semaforo = obterSemaforoCapag(ente.capag);
+                          const dotClass =
+                            semaforo.cor === 'verde'
+                              ? 'bg-emerald-500'
+                              : semaforo.cor === 'amarelo'
+                              ? 'bg-amber-400'
+                              : semaforo.cor === 'vermelho'
+                              ? 'bg-rose-500'
+                              : 'bg-slate-400';
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInspecionarCapag?.(
+                                  ente,
+                                  cobranca.prefeitura,
+                                  matchData?.alternativas || []
+                                )
+                              }
+                              className={`shrink-0 inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded border cursor-pointer hover:opacity-85 transition-opacity ${semaforo.bannerClasses}`}
+                              title={`${infoCapag.vereditoPagamento} (${ente.nome}/${ente.uf}) — Clique para ver detalhes CAPAG`}
+                            >
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+                              <span>CAPAG {ente.capag}</span>
+                            </button>
+                          );
+                        })()}
                         <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                           {cobranca.prefeitura}
                         </h3>
@@ -956,8 +993,42 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">
-                        {cobranca.prefeitura}
+                      <div className="flex items-center gap-2 min-w-0">
+                        {(() => {
+                          const matchData = capagPorOrgao[(cobranca.prefeitura || '').trim().toLowerCase()];
+                          const ente = matchData?.match;
+                          if (!ente) return null;
+                          const infoCapag = interpretarNotaCapag(ente.capag);
+                          const semaforo = obterSemaforoCapag(ente.capag);
+                          const dotClass =
+                            semaforo.cor === 'verde'
+                              ? 'bg-emerald-500'
+                              : semaforo.cor === 'amarelo'
+                              ? 'bg-amber-400'
+                              : semaforo.cor === 'vermelho'
+                              ? 'bg-rose-500'
+                              : 'bg-slate-400';
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInspecionarCapag?.(
+                                  ente,
+                                  cobranca.prefeitura,
+                                  matchData?.alternativas || []
+                                )
+                              }
+                              className={`shrink-0 inline-flex items-center gap-1 text-[10px] font-black px-1.5 py-0.5 rounded border cursor-pointer hover:opacity-85 transition-opacity ${semaforo.bannerClasses}`}
+                              title={`${infoCapag.vereditoPagamento} — Clique para ver Raio-X`}
+                            >
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+                              <span>{ente.capag}</span>
+                            </button>
+                          );
+                        })()}
+                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                          {cobranca.prefeitura}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {cobranca.produto}

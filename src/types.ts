@@ -328,5 +328,59 @@ export interface AlertaCobranca {
   dataCriacao: string;
 }
 
+export interface CapagEnte {
+  codigoIbge: string;
+  nome: string;
+  nomeNormalizado: string;
+  uf: string;
+  esfera: 'M' | 'E';
+  capag: string; // 'A+', 'A', 'B+', 'B', 'C', 'D', 'n.d.'
+  indicador1?: number | null; // Endividamento (Dívida Consolidada / RCL)
+  nota1?: string;
+  indicador2?: number | null; // Poupança Corrente (Despesa Corrente / Receita Corrente)
+  nota2?: string;
+  indicador3?: number | null; // Liquidez Relativa
+  nota3?: string;
+  indicador3Antigo?: number | null;
+  icf?: string;
+  observacao?: string;
+  origemNotaFinal?: string;
+  possuiDcaAtual?: string;
+  publicouRgf?: string;
+  publicouRreo?: string;
+  capagRebaixada?: string;
+}
 
+export interface CapagMetadata {
+  fonte: string;
+  datasetUrl: string;
+  recursoMunicipiosNome: string;
+  recursoMunicipiosUrl: string;
+  recursoMunicipiosModificadoEm?: string;
+  recursoEstadosNome?: string;
+  recursoEstadosModificadoEm?: string;
+  sincronizadoEm: string;
+  totalMunicipios: number;
+  totalEstados: number;
+}
 
+export interface CapagLoteMatch {
+  match: CapagEnte | null;
+  alternativas: CapagEnte[];
+  confianca: 'exata' | 'provavel' | 'ambigua' | 'nenhuma';
+}
+
+export interface SiconfiEnteDetalhes {
+  sucesso: boolean;
+  codigoIbge: string;
+  populacao: number | null;
+  instituicao: string | null;
+  entregasRecentes: Array<{
+    exercicio: number;
+    entregavel: string;
+    periodo: number;
+    periodicidade: string;
+    instituicao?: string;
+    dataStatus?: string;
+  }>;
+}

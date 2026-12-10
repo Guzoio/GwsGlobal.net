@@ -4,6 +4,14 @@ import path from 'path';
 import fs from 'fs';
 import { execSync } from 'child_process';
 import dotenv from 'dotenv';
+import {
+  garantirBaseCapag,
+  sincronizarBaseCapag,
+  obterStatusCapag,
+  buscarRegistrosCapag,
+  encontrarMelhorCorrespondencia,
+  inicializarCapagEmSegundoPlano,
+} from './capagServer';
 
 dotenv.config();
 
@@ -896,6 +904,158 @@ app.post('/api/bll/sincronizar', async (_req, res) => {
   }
 });
 
+// ====================================================================
+// MÓDULO CAPAG (TESOURO NACIONAL / SICONFI - CAPACIDADE DE PAGAMENTO)
+// ====================================================================
+
+app.get('/api/capag/status', (_req, res) => {
+  return res.json(obterStatusCapag());
+});
+
+app.post('/api/capag/atualizar', async (_req, res) => {
+  try {
+    const base = await sincronizarBaseCapag();
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || 'Não foi possível atualizar a base CAPAG no Tesouro Transparente.',
+    });
+  }
+});
+
+app.get('/api/capag/buscar', async (req, res) => {
+  try {
+    const base = await garantirBaseCapag();
+    const q = String(req.query.q || '');
+    const uf = String(req.query.uf || '');
+    const limite = Math.min(100, Math.max(1, Number(req.query.limite) || 40));
+
+    const itens = buscarRegistrosCapag(q, uf, limite);
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata,
+      itens,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || 'Erro ao consultar base CAPAG.',
+      itens: [],
+    });
+  }
+});
+
+app.post('/api/capag/lote', async (req, res) => {
+  try {
+    const base = await garantirBaseCapag();
+    const consultas: Array<{ id: string | number; orgao: string; uf?: string }> = Array.isArray(
+      req.body?.consultas
+    )
+      ? req.body.consultas
+      : [];
+
+    const resultados: Record<
+      string,
+      {
+        match: ReturnType<typeof encontrarMelhorCorrespondencia>['match'];
+        alternativas: ReturnType<typeof encontrarMelhorCorrespondencia>['alternativas'];
+        confianca: ReturnType<typeof encontrarMelhorCorrespondencia>['confianca'];
+      }
+    > = {};
+
+    for (const c of consultas) {
+      if (!c || c.id === undefined || c.id === null) continue;
+      const resMatch = encontrarMelhorCorrespondencia(
+        String(c.orgao || ''),
+        c.uf,
+        base.registros
+      );
+      resultados[String(c.id)] = resMatch;
+    }
+
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata,
+      resultados,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || 'Erro ao processar consultas CAPAG em lote.',
+      resultados: {},
+    });
+  }
+});
+
+// Consulta complementar em tempo real na API Data Lake do SICONFI (CNPJ, população e entregas recentes)
+app.get('/api/capag/ente/:codIbge', async (req, res) => {
+  const codIbge = String(req.params.codIbge || '').replace(/\D/g, '');
+  if (!/^\d{6,7}$/.test(codIbge)) {
+    return res.status(400).json({ sucesso: false, erro: 'Código IBGE inválido.' });
+  }
+
+  try {
+    const anoAtual = new Date().getFullYear();
+    const anoAnterior = anoAtual - 1;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+
+    try {
+      const [respEntregasAtual, respEntregasAnt] = await Promise.all([
+        fetch(
+          `https://apidatalake.tesouro.gov.br/ords/siconfi/tt/extrato_entregas?id_ente=${codIbge}&an_referencia=${anoAtual}`,
+          { signal: controller.signal }
+        ).catch(() => null),
+        fetch(
+          `https://apidatalake.tesouro.gov.br/ords/siconfi/tt/extrato_entregas?id_ente=${codIbge}&an_referencia=${anoAnterior}`,
+          { signal: controller.signal }
+        ).catch(() => null),
+      ]);
+
+      const itensAtual = respEntregasAtual && respEntregasAtual.ok ? ((await respEntregasAtual.json()) as any)?.items || [] : [];
+      const itensAnt = respEntregasAnt && respEntregasAnt.ok ? ((await respEntregasAnt.json()) as any)?.items || [] : [];
+      const todasEntregas = [...itensAtual, ...itensAnt];
+
+      const infoPrefeitura =
+        todasEntregas.find((it: any) => /prefeitura/i.test(String(it.instituicao || ''))) ||
+        todasEntregas[0];
+
+      const entregasRecentes = todasEntregas
+        .filter((it: any) => it.entregavel)
+        .sort((a: any, b: any) => String(b.data_status || '').localeCompare(String(a.data_status || '')))
+        .slice(0, 8)
+        .map((it: any) => ({
+          exercicio: it.exercicio,
+          entregavel: it.entregavel,
+          periodo: it.periodo,
+          periodicidade: it.periodicidade,
+          instituicao: it.instituicao,
+          dataStatus: it.data_status,
+        }));
+
+      return res.json({
+        sucesso: true,
+        codigoIbge: codIbge,
+        populacao: infoPrefeitura?.populacao || null,
+        instituicao: infoPrefeitura?.instituicao || null,
+        entregasRecentes,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err: any) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || 'SICONFI indisponível no momento.',
+      entregasRecentes: [],
+    });
+  }
+});
+
 // Inicialização de ambiente (Vite middleware no desenvolvimento ou estático na produção)
 async function startServer() {
   const distPath = path.resolve(process.cwd(), 'dist');
@@ -933,6 +1093,7 @@ async function startServer() {
 
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`[GWS] Servidor rodando com sucesso em http://0.0.0.0:${port} (Modo: ${isProd ? 'Produção' : 'Desenvolvimento'})`);
+    inicializarCapagEmSegundoPlano();
   });
 
   server.on('error', (err: any) => {

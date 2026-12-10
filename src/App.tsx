@@ -24,6 +24,8 @@ import { TipoNovaDeclaracao } from './utils/novasDeclaracoesPdf';
 import { ContatosTab } from './components/ContatosTab';
 import { AnaliseTab } from './components/AnaliseTab';
 import { CobrancasTab } from './components/CobrancasTab';
+import { CapagTab } from './components/CapagTab';
+import { CapagDetalhesCard } from './components/CapagDetalhesCard';
 import {
   Licitacao,
   ItemLicitacao,
@@ -32,6 +34,8 @@ import {
   ContatoPrefeitura,
   Cobranca,
   AlertaCobranca,
+  CapagEnte,
+  CapagLoteMatch,
 } from './types';
 import {
   obterLicitacoes,
@@ -67,7 +71,8 @@ import {
 } from './utils/cobrancasCalculo';
 import { gerarArquivoPdf, baixarBlobPdf } from './utils/pdfGenerator';
 import { converterParaFormatoInputDate, compararLicitacoesPorDataCadastroDesc, encontrarLicitacaoDuplicada } from './utils/numberToWordsPtBr';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { consultarCapagEmLoteApi } from './utils/capagHelper';
+import { CheckCircle2, AlertCircle, Landmark, X } from 'lucide-react';
 import { obterTema, aplicarTema, alternarTema, ThemeMode } from './utils/theme';
 import {
   CorResponsavelId,
@@ -273,6 +278,12 @@ export default function App() {
   const [tipoNovaDeclaracaoAtiva, setTipoNovaDeclaracaoAtiva] = useState<TipoNovaDeclaracao>('me_epp');
   const [consoleCmdAberto, setConsoleCmdAberto] = useState<boolean>(false);
   const [modalResponsaveisAberto, setModalResponsaveisAberto] = useState<boolean>(false);
+  const [capagPorOrgao, setCapagPorOrgao] = useState<Record<string, CapagLoteMatch>>({});
+  const [capagModalInspecao, setCapagModalInspecao] = useState<{
+    ente: CapagEnte;
+    orgaoOriginal?: string;
+    alternativas?: CapagEnte[];
+  } | null>(null);
   const [toast, setToast] = useState<{ tipo: 'sucesso' | 'erro'; mensagem: string } | null>(null);
   const [statusNuvem, setStatusNuvem] = useState<'conectando' | 'conectado' | 'desconectado'>('conectando');
   const [tema, setTema] = useState<ThemeMode>(() => obterTema());
@@ -454,6 +465,73 @@ export default function App() {
       unsubCobrancas();
     };
   }, [autenticado]);
+
+  // Consulta automática em lote das notas CAPAG (Tesouro Nacional) para os órgãos das licitações e cobranças
+  const consultasCapagLote = useMemo(() => {
+    const mapa = new Map<string, { id: string; orgao: string; uf?: string }>();
+
+    const extrairUfContato = (nomeOrgao: string): string | undefined => {
+      const norm = nomeOrgao.trim().toLowerCase();
+      const contato = contatos.find(
+        c =>
+          c.prefeitura &&
+          c.cidadeUf &&
+          (c.prefeitura.trim().toLowerCase() === norm ||
+            norm.includes(c.prefeitura.trim().toLowerCase()))
+      );
+      if (!contato?.cidadeUf) return undefined;
+      const m = contato.cidadeUf.toUpperCase().match(/\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
+      return m ? m[1] : undefined;
+    };
+
+    for (const lic of licitacoes) {
+      const nome = (lic.orgao || '').trim();
+      if (!nome) continue;
+      const chave = nome.toLowerCase();
+      const uf = lic.uf?.trim().toUpperCase() || extrairUfContato(nome);
+      const existente = mapa.get(chave);
+      if (!existente) {
+        mapa.set(chave, { id: chave, orgao: nome, uf });
+      } else if (!existente.uf && uf) {
+        existente.uf = uf;
+      }
+    }
+
+    for (const cob of cobrancas) {
+      const nome = (cob.prefeitura || '').trim();
+      if (!nome) continue;
+      const chave = nome.toLowerCase();
+      if (!mapa.has(chave)) {
+        mapa.set(chave, { id: chave, orgao: nome, uf: extrairUfContato(nome) });
+      }
+    }
+
+    return Array.from(mapa.values());
+  }, [licitacoes, cobrancas, contatos]);
+
+  const assinaturaCapagLote = useMemo(
+    () => consultasCapagLote.map(c => `${c.id}|${c.uf || ''}`).sort().join(';'),
+    [consultasCapagLote]
+  );
+
+  useEffect(() => {
+    if (!autenticado || consultasCapagLote.length === 0) return;
+
+    let cancelado = false;
+    consultarCapagEmLoteApi(consultasCapagLote)
+      .then((res) => {
+        if (!cancelado && res?.resultados) {
+          setCapagPorOrgao(res.resultados);
+        }
+      })
+      .catch(() => {
+        // Silencioso para não interromper uso offline; o usuário pode atualizar manualmente na aba CAPAG
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [autenticado, assinaturaCapagLote]);
 
   const handleSalvarContato = async (contato: ContatoPrefeitura) => {
     setContatos(prev => {
@@ -1464,6 +1542,69 @@ export default function App() {
         onDesfazerTrocaId={handleDesfazerTrocaId}
       />
 
+      {/* Modal de Inspeção Rápida da Nota CAPAG (Tesouro Nacional / SICONFI) */}
+      {capagModalInspecao && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          onClick={() => setCapagModalInspecao(null)}
+        >
+          <div
+            className="w-full max-w-4xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Análise Oficial CAPAG • Capacidade de Pagamento
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    Dados oficiais da Secretaria do Tesouro Nacional e SICONFI
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCapagModalInspecao(null);
+                    navegarPara('capag');
+                  }}
+                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                >
+                  Abrir Consulta Completa CAPAG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCapagModalInspecao(null)}
+                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-3 sm:p-5 overflow-y-auto">
+              <CapagDetalhesCard
+                ente={capagModalInspecao.ente}
+                alternativas={capagModalInspecao.alternativas}
+                onSelecionarAlternativa={(novoEnte) =>
+                  setCapagModalInspecao(prev => (prev ? { ...prev, ente: novoEnte } : null))
+                }
+                licitacoes={licitacoes}
+                cobrancas={cobrancas}
+                itens={itens}
+                contatos={contatos}
+                orgaoOriginal={capagModalInspecao.orgaoOriginal}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast flutuante */}
       {toast && (
         <div
@@ -1575,6 +1716,10 @@ export default function App() {
             onAtualizarDataCadastro={handleAtualizarDataCadastro}
             onAbrirConsoleCmd={() => setConsoleCmdAberto(true)}
             onAtualizarPlataforma={handleAtualizarPlataformaLicitacao}
+            capagPorOrgao={capagPorOrgao}
+            onInspecionarCapag={(ente, orgaoOriginal, alternativas) =>
+              setCapagModalInspecao({ ente, orgaoOriginal, alternativas })
+            }
           />
         )}
 
@@ -1598,6 +1743,10 @@ export default function App() {
             onSalvarCobranca={handleSalvarCobranca}
             onExcluirCobranca={handleExcluirCobranca}
             onLimparDestaque={() => setCobrancaDestaqueId(null)}
+            capagPorOrgao={capagPorOrgao}
+            onInspecionarCapag={(ente, orgaoOriginal, alternativas) =>
+              setCapagModalInspecao({ ente, orgaoOriginal, alternativas })
+            }
           />
         )}
 
@@ -1610,6 +1759,15 @@ export default function App() {
             coresResponsaveis={coresResponsaveis}
             onSelecionarLicitacao={setLicitacaoSelecionadaId}
             onNavegarPara={aba => navegarPara(aba)}
+          />
+        )}
+
+        {abaAtiva === 'capag' && (
+          <CapagTab
+            licitacoes={licitacoes}
+            cobrancas={cobrancas}
+            itens={itens}
+            contatos={contatos}
           />
         )}
 
