@@ -1,12 +1,606 @@
+// server.ts
 import express from "express";
-import { createServer as createViteServer } from "vite";
-import path from "path";
-import fs from "fs";
+import path2 from "path";
+import fs2 from "fs";
 import { execSync } from "child_process";
 import dotenv from "dotenv";
+
+// capagServer.ts
+import fs from "fs";
+import path from "path";
+import JSZip from "jszip";
+var DATA_DIR = path.resolve(process.cwd(), "data");
+var CAPAG_CACHE_FILE = path.join(DATA_DIR, "capag_cache.json");
+var CKAN_MUNICIPIOS_URL = "https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=capag-municipios";
+var CKAN_ESTADOS_URL = "https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=capag-estados";
+var cacheMemoria = null;
+var promessaAtualizacao = null;
+var ultimoErroSync = null;
+function normalizarTextoBusca(texto) {
+  return (texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+var STOPWORDS_ORGAO = /* @__PURE__ */ new Set([
+  "prefeitura",
+  "municipal",
+  "municipio",
+  "camara",
+  "legislativa",
+  "fundo",
+  "saude",
+  "educacao",
+  "assistencia",
+  "social",
+  "secretaria",
+  "estado",
+  "governo",
+  "autarquia",
+  "servico",
+  "autonomo",
+  "agua",
+  "esgoto",
+  "saae",
+  "dmae",
+  "consorcio",
+  "intermunicipal",
+  "instituto",
+  "previdencia",
+  "fundacao",
+  "hospital",
+  "de",
+  "da",
+  "do",
+  "das",
+  "dos",
+  "e",
+  "em",
+  "no",
+  "na",
+  "pm"
+]);
+var UFS_VALIDAS = /* @__PURE__ */ new Set([
+  "AC",
+  "AL",
+  "AP",
+  "AM",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MT",
+  "MS",
+  "MG",
+  "PA",
+  "PB",
+  "PR",
+  "PE",
+  "PI",
+  "RJ",
+  "RN",
+  "RS",
+  "RO",
+  "RR",
+  "SC",
+  "SP",
+  "SE",
+  "TO"
+]);
+var ESTADOS_NOMES = {
+  AC: "Acre",
+  AL: "Alagoas",
+  AP: "Amap\xE1",
+  AM: "Amazonas",
+  BA: "Bahia",
+  CE: "Cear\xE1",
+  DF: "Distrito Federal",
+  ES: "Esp\xEDrito Santo",
+  GO: "Goi\xE1s",
+  MA: "Maranh\xE3o",
+  MT: "Mato Grosso",
+  MS: "Mato Grosso do Sul",
+  MG: "Minas Gerais",
+  PA: "Par\xE1",
+  PB: "Para\xEDba",
+  PR: "Paran\xE1",
+  PE: "Pernambuco",
+  PI: "Piau\xED",
+  RJ: "Rio de Janeiro",
+  RN: "Rio Grande do Norte",
+  RS: "Rio Grande do Sul",
+  RO: "Rond\xF4nia",
+  RR: "Roraima",
+  SC: "Santa Catarina",
+  SP: "S\xE3o Paulo",
+  SE: "Sergipe",
+  TO: "Tocantins"
+};
+function parseNumeroCapag(raw) {
+  if (!raw) return null;
+  const limpo = raw.trim();
+  if (!limpo || limpo.toLowerCase() === "n.d." || limpo === "-" || limpo === "NA") {
+    return null;
+  }
+  if (limpo.endsWith("%")) {
+    const n2 = Number(limpo.replace("%", "").replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(n2) ? n2 / 100 : null;
+  }
+  const n = Number(limpo.replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+function decodificarEntidadesXml(texto) {
+  return texto.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+}
+function extrairColunaRef(ref) {
+  const m = ref.match(/^([A-Z]+)/);
+  return m ? m[1] : "";
+}
+function parsearSharedStringsXml(xml) {
+  const lista = [];
+  const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+  let match;
+  while ((match = siRegex.exec(xml)) !== null) {
+    const bloco = match[1];
+    const tRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+    let tMatch;
+    let texto = "";
+    while ((tMatch = tRegex.exec(bloco)) !== null) {
+      texto += tMatch[1];
+    }
+    lista.push(decodificarEntidadesXml(texto));
+  }
+  return lista;
+}
+function parsearSheet1CapagMunicipios(sheetXml, sharedStrings) {
+  const registros = [];
+  const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+  let rowMatch;
+  let colMap = null;
+  const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+  while ((rowMatch = rowRegex.exec(sheetXml)) !== null) {
+    const rowContent = rowMatch[1];
+    const rowValues = {};
+    cellRegex.lastIndex = 0;
+    let cMatch;
+    while ((cMatch = cellRegex.exec(rowContent)) !== null) {
+      const attrs = cMatch[1];
+      const inner = cMatch[2];
+      const rMatch = attrs.match(/\br="([^"]+)"/);
+      if (!rMatch) continue;
+      const col = extrairColunaRef(rMatch[1]);
+      if (!col) continue;
+      const tMatch = attrs.match(/\bt="([^"]+)"/);
+      const tipo = tMatch ? tMatch[1] : "";
+      const vMatch = inner.match(/<v\b[^>]*>([\s\S]*?)<\/v>/);
+      const isMatch = inner.match(/<is\b[^>]*>([\s\S]*?)<\/is>/);
+      let valor = "";
+      if (tipo === "s" && vMatch) {
+        const idx = parseInt(vMatch[1], 10);
+        valor = sharedStrings[idx] ?? "";
+      } else if (tipo === "inlineStr" && isMatch) {
+        const t = isMatch[1].match(/<t\b[^>]*>([\s\S]*?)<\/t>/);
+        valor = t ? decodificarEntidadesXml(t[1]) : "";
+      } else if (vMatch) {
+        valor = decodificarEntidadesXml(vMatch[1]);
+      }
+      rowValues[col] = valor.trim();
+    }
+    const valoresLinha = Object.values(rowValues);
+    if (!colMap) {
+      const temCabecalho = valoresLinha.some(
+        (v) => normalizarTextoBusca(v).includes("codigo municipio") || v === "Nome_Munic\xEDpio"
+      );
+      if (temCabecalho) {
+        colMap = {};
+        for (const [col, headerRaw] of Object.entries(rowValues)) {
+          const norm = normalizarTextoBusca(headerRaw);
+          if (norm.includes("codigo municipio") && !colMap["codigoIbge"]) colMap["codigoIbge"] = col;
+          else if ((norm === "nome municipio" || norm.includes("nome municipio")) && !colMap["nome"]) colMap["nome"] = col;
+          else if (norm === "uf" && !colMap["uf"]) colMap["uf"] = col;
+          else if (norm === "capag" && !colMap["capag"]) colMap["capag"] = col;
+          else if (norm === "indicador 1" && !colMap["indicador1"]) colMap["indicador1"] = col;
+          else if (norm === "nota 1" && !colMap["nota1"]) colMap["nota1"] = col;
+          else if (norm === "indicador 2" && !colMap["indicador2"]) colMap["indicador2"] = col;
+          else if (norm === "nota 2" && !colMap["nota2"]) colMap["nota2"] = col;
+          else if (norm === "indicador 3" && !colMap["indicador3"]) colMap["indicador3"] = col;
+          else if (norm === "nota 3" && !colMap["nota3"]) colMap["nota3"] = col;
+          else if (norm === "indicador 3 antigo" && !colMap["indicador3Antigo"]) colMap["indicador3Antigo"] = col;
+          else if (norm === "icf" && !colMap["icf"]) colMap["icf"] = col;
+          else if (norm === "observacao" && !colMap["observacao"]) colMap["observacao"] = col;
+          else if (norm.includes("origem da nota") && !colMap["origemNotaFinal"]) colMap["origemNotaFinal"] = col;
+          else if (norm.startsWith("possui dca") && !colMap["possuiDcaAtual"]) colMap["possuiDcaAtual"] = col;
+          else if (norm === "publicou rgf" && !colMap["publicouRgf"]) colMap["publicouRgf"] = col;
+          else if (norm === "publicou rreo" && !colMap["publicouRreo"]) colMap["publicouRreo"] = col;
+          else if (norm === "capag rebaixada" && !colMap["capagRebaixada"]) colMap["capagRebaixada"] = col;
+        }
+      }
+      continue;
+    }
+    const cod = (rowValues[colMap["codigoIbge"]] || "").trim();
+    const nome = (rowValues[colMap["nome"]] || "").trim();
+    const uf = (rowValues[colMap["uf"]] || "").trim().toUpperCase();
+    if (!cod || !nome || !UFS_VALIDAS.has(uf) || !/^\d{6,7}$/.test(cod)) {
+      continue;
+    }
+    registros.push({
+      codigoIbge: cod,
+      nome,
+      nomeNormalizado: normalizarTextoBusca(nome),
+      uf,
+      esfera: "M",
+      capag: (rowValues[colMap["capag"]] || "n.d.").trim(),
+      indicador1: parseNumeroCapag(rowValues[colMap["indicador1"]]),
+      nota1: rowValues[colMap["nota1"]] || void 0,
+      indicador2: parseNumeroCapag(rowValues[colMap["indicador2"]]),
+      nota2: rowValues[colMap["nota2"]] || void 0,
+      indicador3: parseNumeroCapag(rowValues[colMap["indicador3"]]),
+      nota3: rowValues[colMap["nota3"]] || void 0,
+      indicador3Antigo: parseNumeroCapag(rowValues[colMap["indicador3Antigo"]]),
+      icf: rowValues[colMap["icf"]] || void 0,
+      observacao: rowValues[colMap["observacao"]] || void 0,
+      origemNotaFinal: rowValues[colMap["origemNotaFinal"]] || void 0,
+      possuiDcaAtual: rowValues[colMap["possuiDcaAtual"]] || void 0,
+      publicouRgf: rowValues[colMap["publicouRgf"]] || void 0,
+      publicouRreo: rowValues[colMap["publicouRreo"]] || void 0,
+      capagRebaixada: rowValues[colMap["capagRebaixada"]] || void 0
+    });
+  }
+  return registros;
+}
+function parsearCsvEstados(csvTexto) {
+  const textoSemBom = csvTexto.replace(/^\uFEFF/, "");
+  const linhas = textoSemBom.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (linhas.length < 2) return [];
+  const sep = linhas[0].includes(";") ? ";" : ",";
+  const headers = linhas[0].split(sep).map((h) => normalizarTextoBusca(h));
+  const idxUf = headers.findIndex((h) => h === "uf");
+  const idxInd1 = headers.findIndex((h) => h === "indicador 1");
+  const idxNota1 = headers.findIndex((h) => h === "nota 1");
+  const idxInd2 = headers.findIndex((h) => h === "indicador 2");
+  const idxNota2 = headers.findIndex((h) => h === "nota 2");
+  const idxInd3 = headers.findIndex((h) => h === "indicador 3");
+  const idxNota3 = headers.findIndex((h) => h === "nota 3");
+  const idxCapag = headers.findIndex((h) => h.includes("capag"));
+  const idxIcf = headers.findIndex((h) => h.includes("qualidade") || h === "icf");
+  const idxObs = headers.findIndex((h) => h.includes("observacao"));
+  if (idxUf < 0 || idxCapag < 0) return [];
+  const estados = [];
+  for (let i = 1; i < linhas.length; i++) {
+    const cols = linhas[i].split(sep).map((c) => c.trim());
+    const uf = (cols[idxUf] || "").toUpperCase();
+    if (!UFS_VALIDAS.has(uf)) continue;
+    const nomeEstado = `Governo do Estado de ${ESTADOS_NOMES[uf] || uf}`;
+    estados.push({
+      codigoIbge: `UF-${uf}`,
+      nome: nomeEstado,
+      nomeNormalizado: normalizarTextoBusca(`${ESTADOS_NOMES[uf] || uf} estado ${uf}`),
+      uf,
+      esfera: "E",
+      capag: cols[idxCapag] || "n.d.",
+      indicador1: idxInd1 >= 0 ? parseNumeroCapag(cols[idxInd1]) : null,
+      nota1: idxNota1 >= 0 ? cols[idxNota1] || void 0 : void 0,
+      indicador2: idxInd2 >= 0 ? parseNumeroCapag(cols[idxInd2]) : null,
+      nota2: idxNota2 >= 0 ? cols[idxNota2] || void 0 : void 0,
+      indicador3: idxInd3 >= 0 ? parseNumeroCapag(cols[idxInd3]) : null,
+      nota3: idxNota3 >= 0 ? cols[idxNota3] || void 0 : void 0,
+      icf: idxIcf >= 0 ? cols[idxIcf] || void 0 : void 0,
+      observacao: idxObs >= 0 ? cols[idxObs] || void 0 : void 0,
+      origemNotaFinal: "CAPAG Estados (STN)"
+    });
+  }
+  return estados;
+}
+function carregarCacheDoDisco() {
+  if (cacheMemoria) return cacheMemoria;
+  if (!fs.existsSync(CAPAG_CACHE_FILE)) return null;
+  try {
+    const raw = fs.readFileSync(CAPAG_CACHE_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.registros) && parsed.registros.length > 0) {
+      cacheMemoria = parsed;
+      return parsed;
+    }
+  } catch (err) {
+    console.warn("[GWS CAPAG] Falha ao ler cache em disco:", err);
+  }
+  return null;
+}
+function salvarCacheNoDisco(dados) {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(CAPAG_CACHE_FILE, JSON.stringify(dados), "utf8");
+    cacheMemoria = dados;
+  } catch (err) {
+    console.error("[GWS CAPAG] Erro ao gravar cache em disco:", err);
+  }
+}
+async function fetchComTimeout(url, timeoutMs = 45e3) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "GWS-Licitacoes-CAPAG/1.0 (+https://www.tesourotransparente.gov.br)"
+      }
+    });
+  } finally {
+    clearTimeout(id);
+  }
+}
+async function sincronizarBaseCapag() {
+  if (promessaAtualizacao) {
+    return promessaAtualizacao;
+  }
+  promessaAtualizacao = (async () => {
+    try {
+      ultimoErroSync = null;
+      console.log("[GWS CAPAG] Consultando API CKAN do Tesouro Transparente...");
+      const [respMunCkan, respEstCkan] = await Promise.all([
+        fetchComTimeout(CKAN_MUNICIPIOS_URL, 15e3),
+        fetchComTimeout(CKAN_ESTADOS_URL, 15e3).catch(() => null)
+      ]);
+      if (!respMunCkan.ok) {
+        throw new Error(`CKAN Tesouro Transparente retornou HTTP ${respMunCkan.status}`);
+      }
+      const jsonMun = await respMunCkan.json();
+      const recursosMun = jsonMun?.result?.resources || [];
+      const recursosXlsx = recursosMun.filter(
+        (r) => String(r?.format || "").toUpperCase() === "XLSX" && r?.url
+      );
+      if (recursosXlsx.length === 0) {
+        throw new Error("Nenhum arquivo XLSX encontrado no dataset CAPAG Munic\xEDpios.");
+      }
+      const extrairDataReferenciaRecurso = (r) => {
+        const nome = String(r?.name || "");
+        const matchDmy = nome.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if (matchDmy) {
+          return (/* @__PURE__ */ new Date(`${matchDmy[3]}-${matchDmy[2]}-${matchDmy[1]}`)).getTime();
+        }
+        const matchAno = nome.match(/\b(20\d{2})\b/);
+        if (matchAno) {
+          return (/* @__PURE__ */ new Date(`${matchAno[1]}-01-01`)).getTime();
+        }
+        return new Date(r?.created || r?.last_modified || 0).getTime();
+      };
+      const recursoMaisRecente = [...recursosXlsx].sort((a, b) => {
+        const refB = extrairDataReferenciaRecurso(b);
+        const refA = extrairDataReferenciaRecurso(a);
+        if (refB !== refA) return refB - refA;
+        if ((b.position || 0) !== (a.position || 0)) return (b.position || 0) - (a.position || 0);
+        return new Date(b.last_modified || b.created || 0).getTime() - new Date(a.last_modified || a.created || 0).getTime();
+      })[0];
+      console.log(`[GWS CAPAG] Baixando base oficial: ${recursoMaisRecente.name} (${recursoMaisRecente.url})`);
+      const respXlsx = await fetchComTimeout(recursoMaisRecente.url, 9e4);
+      if (!respXlsx.ok) {
+        throw new Error(`Falha ao baixar planilha CAPAG (${respXlsx.status})`);
+      }
+      const buffer = Buffer.from(await respXlsx.arrayBuffer());
+      const zip = await JSZip.loadAsync(buffer);
+      const sharedStringsFile = zip.file("xl/sharedStrings.xml");
+      const sheet1File = zip.file("xl/worksheets/sheet1.xml");
+      if (!sharedStringsFile || !sheet1File) {
+        throw new Error("Estrutura inesperada na planilha XLSX oficial da CAPAG.");
+      }
+      const [sharedXml, sheet1Xml] = await Promise.all([
+        sharedStringsFile.async("string"),
+        sheet1File.async("string")
+      ]);
+      const sharedStrings = parsearSharedStringsXml(sharedXml);
+      const municipios = parsearSheet1CapagMunicipios(sheet1Xml, sharedStrings);
+      if (municipios.length < 100) {
+        throw new Error("Falha ao extrair registros de munic\xEDpios da planilha oficial.");
+      }
+      let estados = [];
+      let recursoEstadosNome;
+      let recursoEstadosModificadoEm;
+      if (respEstCkan && respEstCkan.ok) {
+        try {
+          const jsonEst = await respEstCkan.json();
+          const recEstCsv = (jsonEst?.result?.resources || []).filter((r) => String(r?.format || "").toUpperCase() === "CSV" && r?.url).sort((a, b) => {
+            const da = new Date(a.last_modified || a.created || 0).getTime();
+            const db = new Date(b.last_modified || b.created || 0).getTime();
+            return db - da;
+          })[0];
+          if (recEstCsv) {
+            const respCsv = await fetchComTimeout(recEstCsv.url, 15e3);
+            if (respCsv.ok) {
+              const csvTxt = await respCsv.text();
+              estados = parsearCsvEstados(csvTxt);
+              recursoEstadosNome = recEstCsv.name;
+              recursoEstadosModificadoEm = recEstCsv.last_modified || recEstCsv.created;
+            }
+          }
+        } catch (err) {
+          console.warn("[GWS CAPAG] Aviso ao carregar CAPAG Estados:", err);
+        }
+      }
+      const dadosFinais = {
+        metadata: {
+          fonte: "Secretaria do Tesouro Nacional (Tesouro Transparente)",
+          datasetUrl: "https://www.tesourotransparente.gov.br/temas/estados-e-municipios/capacidade-de-pagamento-capag",
+          recursoMunicipiosNome: recursoMaisRecente.name || "CAPAG Munic\xEDpios",
+          recursoMunicipiosUrl: recursoMaisRecente.url,
+          recursoMunicipiosModificadoEm: recursoMaisRecente.last_modified || recursoMaisRecente.created,
+          recursoEstadosNome,
+          recursoEstadosModificadoEm,
+          sincronizadoEm: (/* @__PURE__ */ new Date()).toISOString(),
+          totalMunicipios: municipios.length,
+          totalEstados: estados.length
+        },
+        registros: [...municipios, ...estados]
+      };
+      salvarCacheNoDisco(dadosFinais);
+      console.log(
+        `[GWS CAPAG] Base sincronizada com sucesso: ${municipios.length} munic\xEDpios e ${estados.length} estados.`
+      );
+      return dadosFinais;
+    } catch (err) {
+      ultimoErroSync = err?.message || "Erro ao sincronizar base CAPAG";
+      console.error("[GWS CAPAG] Erro na sincroniza\xE7\xE3o:", err);
+      throw err;
+    } finally {
+      promessaAtualizacao = null;
+    }
+  })();
+  return promessaAtualizacao;
+}
+async function garantirBaseCapag() {
+  const existente = carregarCacheDoDisco();
+  if (existente) return existente;
+  return sincronizarBaseCapag();
+}
+function inicializarCapagEmSegundoPlano() {
+  const existente = carregarCacheDoDisco();
+  if (!existente) {
+    sincronizarBaseCapag().catch((err) => {
+      console.warn("[GWS CAPAG] Sincroniza\xE7\xE3o em segundo plano falhou (tentar\xE1 sob demanda):", err?.message || err);
+    });
+  }
+}
+function obterStatusCapag() {
+  const existente = carregarCacheDoDisco();
+  return {
+    disponivel: Boolean(existente && existente.registros.length > 0),
+    carregando: Boolean(promessaAtualizacao),
+    erro: ultimoErroSync,
+    metadata: existente?.metadata || null
+  };
+}
+function extrairUfDoTexto(texto) {
+  const m = texto.match(/(?:^|[\s\-\/,()])([A-Z]{2})\s*$/);
+  if (m && UFS_VALIDAS.has(m[1])) return m[1];
+  const mParen = texto.match(/\(([A-Z]{2})\)/);
+  if (mParen && UFS_VALIDAS.has(mParen[1])) return mParen[1];
+  return void 0;
+}
+function limparTermoOrgaoParaMunicipio(orgao) {
+  const ufDetectada = extrairUfDoTexto(orgao.toUpperCase());
+  const semUfFinal = orgao.replace(/(?:[\s\-\/,()]+)([A-Za-z]{2})\s*$/, " ").replace(/\(([A-Za-z]{2})\)/g, " ");
+  const tokens = normalizarTextoBusca(semUfFinal).split(" ").filter((t) => t && !STOPWORDS_ORGAO.has(t));
+  return {
+    termoLimpo: tokens.join(" ").trim(),
+    ufDetectada
+  };
+}
+function encontrarMelhorCorrespondencia(orgao, ufHint, registros) {
+  const base = registros || carregarCacheDoDisco()?.registros || [];
+  if (!orgao || base.length === 0) {
+    return { match: null, alternativas: [], confianca: "nenhuma" };
+  }
+  const orgaoTrim = orgao.trim();
+  if (/^\d{6,7}$/.test(orgaoTrim)) {
+    const exatoIbge = base.find((r) => r.codigoIbge === orgaoTrim);
+    if (exatoIbge) {
+      return { match: exatoIbge, alternativas: [], confianca: "exata" };
+    }
+  }
+  const { termoLimpo, ufDetectada } = limparTermoOrgaoParaMunicipio(orgaoTrim);
+  const ufFinal = (ufHint && UFS_VALIDAS.has(ufHint.toUpperCase()) ? ufHint.toUpperCase() : void 0) || ufDetectada;
+  if (!termoLimpo) {
+    if (ufFinal && /estado|governo\s+do\s+estado|secretaria\s+de\s+estado/i.test(orgaoTrim)) {
+      const est = base.find((r) => r.esfera === "E" && r.uf === ufFinal);
+      if (est) return { match: est, alternativas: [], confianca: "exata" };
+    }
+    return { match: null, alternativas: [], confianca: "nenhuma" };
+  }
+  const municipiosExatos = base.filter(
+    (r) => r.esfera === "M" && r.nomeNormalizado === termoLimpo
+  );
+  if (municipiosExatos.length === 1) {
+    if (!ufFinal || municipiosExatos[0].uf === ufFinal) {
+      return { match: municipiosExatos[0], alternativas: [], confianca: "exata" };
+    }
+  }
+  if (municipiosExatos.length > 1) {
+    if (ufFinal) {
+      const comUf = municipiosExatos.find((r) => r.uf === ufFinal);
+      if (comUf) {
+        return { match: comUf, alternativas: municipiosExatos.filter((x) => x !== comUf), confianca: "exata" };
+      }
+    }
+    return {
+      match: municipiosExatos[0],
+      alternativas: municipiosExatos.slice(1, 5),
+      confianca: "ambigua"
+    };
+  }
+  const normOrgaoCompleto = ` ${normalizarTextoBusca(orgaoTrim)} `;
+  const contidos = base.filter((r) => {
+    if (r.esfera !== "M") return false;
+    if (ufFinal && r.uf !== ufFinal) return false;
+    return r.nomeNormalizado.length >= 4 && normOrgaoCompleto.includes(` ${r.nomeNormalizado} `);
+  });
+  if (contidos.length > 0) {
+    contidos.sort((a, b) => b.nomeNormalizado.length - a.nomeNormalizado.length);
+    const melhor = contidos[0];
+    return {
+      match: melhor,
+      alternativas: contidos.slice(1, 4),
+      confianca: ufFinal || contidos.length === 1 ? "exata" : "provavel"
+    };
+  }
+  if (ufFinal && /estado|governo|secretaria\s+de\s+estado|policia|detran|der/i.test(orgaoTrim)) {
+    const est = base.find((r) => r.esfera === "E" && r.uf === ufFinal);
+    if (est) return { match: est, alternativas: [], confianca: "provavel" };
+  }
+  const tokens = termoLimpo.split(" ").filter((t) => t.length >= 3);
+  if (tokens.length > 0) {
+    const candidatos = base.filter((r) => {
+      if (ufFinal && r.uf !== ufFinal) return false;
+      return tokens.every((tk) => r.nomeNormalizado.includes(tk));
+    });
+    if (candidatos.length > 0) {
+      candidatos.sort((a, b) => a.nomeNormalizado.length - b.nomeNormalizado.length);
+      return {
+        match: candidatos[0],
+        alternativas: candidatos.slice(1, 4),
+        confianca: candidatos.length === 1 ? "provavel" : "ambigua"
+      };
+    }
+  }
+  return { match: null, alternativas: [], confianca: "nenhuma" };
+}
+function buscarRegistrosCapag(query, uf, limite = 40) {
+  const base = carregarCacheDoDisco()?.registros || [];
+  if (base.length === 0) return [];
+  const qNorm = normalizarTextoBusca(query);
+  const ufFiltro = uf && UFS_VALIDAS.has(uf.toUpperCase()) ? uf.toUpperCase() : void 0;
+  let filtrados = base;
+  if (ufFiltro) {
+    filtrados = filtrados.filter((r) => r.uf === ufFiltro);
+  }
+  if (!qNorm) {
+    return filtrados.slice(0, limite);
+  }
+  if (/^\d+$/.test(qNorm)) {
+    return filtrados.filter((r) => r.codigoIbge.includes(qNorm)).slice(0, limite);
+  }
+  const { termoLimpo } = limparTermoOrgaoParaMunicipio(query);
+  const buscaEfetiva = termoLimpo || qNorm;
+  const tokens = buscaEfetiva.split(" ").filter(Boolean);
+  const pontuados = [];
+  for (const r of filtrados) {
+    let score = 0;
+    if (r.nomeNormalizado === buscaEfetiva) score = 100;
+    else if (r.nomeNormalizado.startsWith(buscaEfetiva)) score = 80;
+    else if (r.nomeNormalizado.includes(buscaEfetiva)) score = 60;
+    else if (tokens.length > 0 && tokens.every((t) => r.nomeNormalizado.includes(t))) score = 40;
+    if (score > 0) {
+      if (r.esfera === "M") score += 5;
+      pontuados.push({ rec: r, score });
+    }
+  }
+  pontuados.sort((a, b) => b.score - a.score || a.rec.nome.localeCompare(b.rec.nome));
+  return pontuados.slice(0, limite).map((p) => p.rec);
+}
+
+// server.ts
 dotenv.config();
-const app = express();
-const port = parseInt(process.env.PORT || process.env.APP_PORT || "3000", 10);
+var app = express();
+var port = parseInt(process.env.PORT || process.env.APP_PORT || "3000", 10);
 app.use(express.json({ limit: "10mb" }));
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -18,34 +612,34 @@ app.use((req, res, next) => {
   next();
 });
 app.get("/favicon.ico", (_req, res) => {
-  const icoPath = path.resolve(process.cwd(), "public/favicon.ico");
-  const jpgPath = path.resolve(process.cwd(), "public/logo_gws_global.jpg");
-  if (fs.existsSync(icoPath)) {
+  const icoPath = path2.resolve(process.cwd(), "public/favicon.ico");
+  const jpgPath = path2.resolve(process.cwd(), "public/logo_gws_global.jpg");
+  if (fs2.existsSync(icoPath)) {
     return res.sendFile(icoPath);
-  } else if (fs.existsSync(jpgPath)) {
+  } else if (fs2.existsSync(jpgPath)) {
     return res.sendFile(jpgPath);
   }
   return res.status(204).end();
 });
 function listarArquivosRecursivo(dir, base = "") {
   let results = [];
-  if (!fs.existsSync(dir)) return results;
-  const list = fs.readdirSync(dir);
+  if (!fs2.existsSync(dir)) return results;
+  const list = fs2.readdirSync(dir);
   for (const file of list) {
     if (file.startsWith(".") && file !== ".htaccess") continue;
-    const fullPath = path.join(dir, file);
-    const relPath = base ? path.join(base, file) : file;
-    const stat = fs.statSync(fullPath);
+    const fullPath = path2.join(dir, file);
+    const relPath = base ? path2.join(base, file) : file;
+    const stat = fs2.statSync(fullPath);
     if (stat.isDirectory()) {
       results = results.concat(listarArquivosRecursivo(fullPath, relPath));
     } else {
-      const ext = path.extname(file).toLowerCase();
+      const ext = path2.extname(file).toLowerCase();
       const isText = [".html", ".css", ".js", ".json", ".ts", ".tsx", ".py", ".md", ".txt", ".svg", ".bat", ".htaccess", ""].includes(ext) || file === ".htaccess";
       if (isText) {
-        const textContent = fs.readFileSync(fullPath, "utf8");
+        const textContent = fs2.readFileSync(fullPath, "utf8");
         results.push({ path: relPath.replace(/\\/g, "/"), content: textContent, isBase64: false });
       } else {
-        const buffer = fs.readFileSync(fullPath);
+        const buffer = fs2.readFileSync(fullPath);
         results.push({ path: relPath.replace(/\\/g, "/"), content: buffer.toString("base64"), isBase64: true });
       }
     }
@@ -54,8 +648,8 @@ function listarArquivosRecursivo(dir, base = "") {
 }
 app.get("/api/exportar/dist-files", (_req, res) => {
   try {
-    const distPath = path.resolve(process.cwd(), "dist");
-    if (!fs.existsSync(distPath)) {
+    const distPath = path2.resolve(process.cwd(), "dist");
+    if (!fs2.existsSync(distPath)) {
       return res.status(400).json({ erro: "A pasta dist ainda n\xE3o foi gerada." });
     }
     const arquivos = listarArquivosRecursivo(distPath);
@@ -81,13 +675,13 @@ app.get("/api/exportar/projeto-files", (_req, res) => {
       "metadata.json"
     ];
     for (const f of arquivosRaiz) {
-      const fullPath = path.join(rootDir, f);
-      if (fs.existsSync(fullPath)) {
-        const content = fs.readFileSync(fullPath, "utf8");
+      const fullPath = path2.join(rootDir, f);
+      if (fs2.existsSync(fullPath)) {
+        const content = fs2.readFileSync(fullPath, "utf8");
         arquivos.push({ path: f, content, isBase64: false });
       }
     }
-    const srcArquivos = listarArquivosRecursivo(path.join(rootDir, "src"), "src");
+    const srcArquivos = listarArquivosRecursivo(path2.join(rootDir, "src"), "src");
     arquivos = arquivos.concat(srcArquivos);
     return res.json({ sucesso: true, arquivos });
   } catch (error) {
@@ -96,8 +690,8 @@ app.get("/api/exportar/projeto-files", (_req, res) => {
   }
 });
 app.get("/api/exportar/app-py", (_req, res) => {
-  const filePath = path.resolve(process.cwd(), "app.py");
-  if (fs.existsSync(filePath)) {
+  const filePath = path2.resolve(process.cwd(), "app.py");
+  if (fs2.existsSync(filePath)) {
     res.download(filePath, "app.py");
   } else {
     res.status(404).send("Arquivo app.py n\xE3o encontrado no servidor.");
@@ -105,11 +699,11 @@ app.get("/api/exportar/app-py", (_req, res) => {
 });
 app.get("/api/exportar/dist-zip", (_req, res) => {
   try {
-    const distPath = path.resolve(process.cwd(), "dist");
-    if (!fs.existsSync(distPath)) {
+    const distPath = path2.resolve(process.cwd(), "dist");
+    if (!fs2.existsSync(distPath)) {
       return res.status(400).send("A pasta dist ainda n\xE3o foi gerada no servidor.");
     }
-    const zipPath = path.resolve(process.cwd(), "dist_hostinger.zip");
+    const zipPath = path2.resolve(process.cwd(), "dist_hostinger.zip");
     execSync(
       `python3 -c "import zipfile, os
 with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
@@ -127,7 +721,7 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
 });
 app.get("/api/exportar/projeto-completo-zip", (_req, res) => {
   try {
-    const zipPath = path.resolve(process.cwd(), "codigo_fonte.zip");
+    const zipPath = path2.resolve(process.cwd(), "codigo_fonte.zip");
     execSync(
       `python3 -c "import zipfile, os
 with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
@@ -148,15 +742,15 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
 });
-const NOTICIAS_FEEDS_ALLOWLIST = [
+var NOTICIAS_FEEDS_ALLOWLIST = [
   { fonte: "G1", url: "https://g1.globo.com/rss/g1/economia/" },
   { fonte: "G1", url: "https://g1.globo.com/rss/g1/politica/" },
   { fonte: "Ag\xEAncia Brasil", url: "https://agenciabrasil.ebc.com.br/rss/economia/feed.xml" },
   { fonte: "Ag\xEAncia Brasil", url: "https://agenciabrasil.ebc.com.br/rss/politica/feed.xml" },
   { fonte: "ConJur", url: "https://www.conjur.com.br/feed/" }
 ];
-const NOTICIAS_CACHE_TTL_MS = 5 * 60 * 1e3;
-let noticiasCache = null;
+var NOTICIAS_CACHE_TTL_MS = 5 * 60 * 1e3;
+var noticiasCache = null;
 function decodificarTextoRss(raw) {
   if (!raw) return "";
   const semCdata = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, "$1");
@@ -187,10 +781,10 @@ function validarUrlNoticia(rawUrl) {
     return null;
   }
 }
-const REGEX_IMPACTO_LICITACAO_DIRETO = /licita[cç][aãõo]|preg[aã]o|compras?\s+p[uú]blic|pncp|14\.?133|dispensa\s+eletr[oô]nica|inexigibilidade|registro\s+de\s+pre[cç]os|contrato(?:s)?\s+p[uú]blic|contrata[cç][aã]o\s+p[uú]blic|empenho|precat[oó]rio|\btcu\b|tribunal\s+de\s+contas|\bcgu\b|controladoria-geral|emenda(?:s)?\s+parlamentar|obra(?:s)?\s+p[uú]blic/i;
-const REGEX_IMPACTO_TRIBUTO_EMPRESA = /reforma\s+tribut[aá]ria|simples\s+nacional|microempresa|pequen[oa]s?\s+neg[oó]cio|pequen[oa]\s+empresa|\bmei\b|nota\s+fiscal|nf-?e|\bicms\b|\biss\b|\bibs\b|\bcbs\b|al[ií]quota|imposto(?:s)?|tribut[oáa]|desonera[cç][aã]o|or[cç]amento\s+p[uú]blico|contas\s+do\s+governo|contas\s+p[uú]blic|arcabou[cç]o\s+fiscal|ajuste\s+fiscal|super[aá]vit|d[eé]ficit|repasse|\bbndes\b|\bsebrae\b|subven[cç][aã]o/i;
-const REGEX_IMPACTO_CUSTOS_MERCADO = /\bd[oó]lar\b|c[aâ]mbio|\bselic\b|taxa\s+de\s+juros|copom|infla[cç][aã]o|\bipca\b|igp-m|\bdiesel\b|\bfrete\b|transporte\s+de\s+carga|log[ií]stica|tarifa\s+de\s+importa[cç][aã]o/i;
-const REGEX_RUIDO_FORA_ESCOPO = /^v[ií]deos?:|concurso|vagas|como\s+se\s+inscrever|sal[aá]rio\s+de\s+at[eé]|bbb|novela|futebol|campeonato|chuva|temporal|alagamento|queimada|homic[ií]dio|corpo\s+de|acidente|\buti\b|nudes|gafe|morto-vivo|dem[eê]ncia|iraniana|malvinas|macron|milei|espanha|olimp[ií]ada|pipoca|caf[eé]\s+raro|jap[aã]o|openai|apple|carne\s+dopada|jogos\s+e\s+apostas|atropelamento\s+de\s+animais/i;
+var REGEX_IMPACTO_LICITACAO_DIRETO = /licita[cç][aãõo]|preg[aã]o|compras?\s+p[uú]blic|pncp|14\.?133|dispensa\s+eletr[oô]nica|inexigibilidade|registro\s+de\s+pre[cç]os|contrato(?:s)?\s+p[uú]blic|contrata[cç][aã]o\s+p[uú]blic|empenho|precat[oó]rio|\btcu\b|tribunal\s+de\s+contas|\bcgu\b|controladoria-geral|emenda(?:s)?\s+parlamentar|obra(?:s)?\s+p[uú]blic/i;
+var REGEX_IMPACTO_TRIBUTO_EMPRESA = /reforma\s+tribut[aá]ria|simples\s+nacional|microempresa|pequen[oa]s?\s+neg[oó]cio|pequen[oa]\s+empresa|\bmei\b|nota\s+fiscal|nf-?e|\bicms\b|\biss\b|\bibs\b|\bcbs\b|al[ií]quota|imposto(?:s)?|tribut[oáa]|desonera[cç][aã]o|or[cç]amento\s+p[uú]blico|contas\s+do\s+governo|contas\s+p[uú]blic|arcabou[cç]o\s+fiscal|ajuste\s+fiscal|super[aá]vit|d[eé]ficit|repasse|\bbndes\b|\bsebrae\b|subven[cç][aã]o/i;
+var REGEX_IMPACTO_CUSTOS_MERCADO = /\bd[oó]lar\b|c[aâ]mbio|\bselic\b|taxa\s+de\s+juros|copom|infla[cç][aã]o|\bipca\b|igp-m|\bdiesel\b|\bfrete\b|transporte\s+de\s+carga|log[ií]stica|tarifa\s+de\s+importa[cç][aã]o/i;
+var REGEX_RUIDO_FORA_ESCOPO = /^v[ií]deos?:|concurso|vagas|como\s+se\s+inscrever|sal[aá]rio\s+de\s+at[eé]|bbb|novela|futebol|campeonato|chuva|temporal|alagamento|queimada|homic[ií]dio|corpo\s+de|acidente|\buti\b|nudes|gafe|morto-vivo|dem[eê]ncia|iraniana|malvinas|macron|milei|espanha|olimp[ií]ada|pipoca|caf[eé]\s+raro|jap[aã]o|openai|apple|carne\s+dopada|jogos\s+e\s+apostas|atropelamento\s+de\s+animais/i;
 function parsearEFiltrarRssLicitacoes(xml, fonte) {
   const itens = [];
   const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
@@ -313,12 +907,12 @@ app.get("/api/noticias", async (_req, res) => {
     return res.status(500).json({ sucesso: false, erro: "Erro ao obter not\xEDcias.", itens: [] });
   }
 });
-const DATA_DIR = path.resolve(process.cwd(), "data");
-const BLL_DB_FILE = path.join(DATA_DIR, "bll_db.json");
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+var DATA_DIR2 = path2.resolve(process.cwd(), "data");
+var BLL_DB_FILE = path2.join(DATA_DIR2, "bll_db.json");
+if (!fs2.existsSync(DATA_DIR2)) {
+  fs2.mkdirSync(DATA_DIR2, { recursive: true });
 }
-let dbData = {
+var dbData = {
   bllConfig: {
     usuario: "",
     senha: "",
@@ -335,9 +929,9 @@ let dbData = {
   bllPregoes: [],
   updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 };
-if (fs.existsSync(BLL_DB_FILE)) {
+if (fs2.existsSync(BLL_DB_FILE)) {
   try {
-    const raw = fs.readFileSync(BLL_DB_FILE, "utf8");
+    const raw = fs2.readFileSync(BLL_DB_FILE, "utf8");
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
       dbData = {
@@ -354,7 +948,7 @@ if (fs.existsSync(BLL_DB_FILE)) {
 function salvarDbNoDisco() {
   try {
     dbData.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    fs.writeFileSync(BLL_DB_FILE, JSON.stringify(dbData, null, 2), "utf8");
+    fs2.writeFileSync(BLL_DB_FILE, JSON.stringify(dbData, null, 2), "utf8");
   } catch (err) {
     console.error("[GWS BLL] Erro ao gravar bll_db.json no disco:", err);
   }
@@ -706,17 +1300,135 @@ app.post("/api/bll/sincronizar", async (_req, res) => {
     return res.status(500).json({ erro: err?.message });
   }
 });
+app.get("/api/capag/status", (_req, res) => {
+  return res.json(obterStatusCapag());
+});
+app.post("/api/capag/atualizar", async (_req, res) => {
+  try {
+    const base = await sincronizarBaseCapag();
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata
+    });
+  } catch (err) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || "N\xE3o foi poss\xEDvel atualizar a base CAPAG no Tesouro Transparente."
+    });
+  }
+});
+app.get("/api/capag/buscar", async (req, res) => {
+  try {
+    const base = await garantirBaseCapag();
+    const q = String(req.query.q || "");
+    const uf = String(req.query.uf || "");
+    const limite = Math.min(100, Math.max(1, Number(req.query.limite) || 40));
+    const itens = buscarRegistrosCapag(q, uf, limite);
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata,
+      itens
+    });
+  } catch (err) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || "Erro ao consultar base CAPAG.",
+      itens: []
+    });
+  }
+});
+app.post("/api/capag/lote", async (req, res) => {
+  try {
+    const base = await garantirBaseCapag();
+    const consultas = Array.isArray(
+      req.body?.consultas
+    ) ? req.body.consultas : [];
+    const resultados = {};
+    for (const c of consultas) {
+      if (!c || c.id === void 0 || c.id === null) continue;
+      const resMatch = encontrarMelhorCorrespondencia(
+        String(c.orgao || ""),
+        c.uf,
+        base.registros
+      );
+      resultados[String(c.id)] = resMatch;
+    }
+    return res.json({
+      sucesso: true,
+      metadata: base.metadata,
+      resultados
+    });
+  } catch (err) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || "Erro ao processar consultas CAPAG em lote.",
+      resultados: {}
+    });
+  }
+});
+app.get("/api/capag/ente/:codIbge", async (req, res) => {
+  const codIbge = String(req.params.codIbge || "").replace(/\D/g, "");
+  if (!/^\d{6,7}$/.test(codIbge)) {
+    return res.status(400).json({ sucesso: false, erro: "C\xF3digo IBGE inv\xE1lido." });
+  }
+  try {
+    const anoAtual = (/* @__PURE__ */ new Date()).getFullYear();
+    const anoAnterior = anoAtual - 1;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9e3);
+    try {
+      const [respEntregasAtual, respEntregasAnt] = await Promise.all([
+        fetch(
+          `https://apidatalake.tesouro.gov.br/ords/siconfi/tt/extrato_entregas?id_ente=${codIbge}&an_referencia=${anoAtual}`,
+          { signal: controller.signal }
+        ).catch(() => null),
+        fetch(
+          `https://apidatalake.tesouro.gov.br/ords/siconfi/tt/extrato_entregas?id_ente=${codIbge}&an_referencia=${anoAnterior}`,
+          { signal: controller.signal }
+        ).catch(() => null)
+      ]);
+      const itensAtual = respEntregasAtual && respEntregasAtual.ok ? (await respEntregasAtual.json())?.items || [] : [];
+      const itensAnt = respEntregasAnt && respEntregasAnt.ok ? (await respEntregasAnt.json())?.items || [] : [];
+      const todasEntregas = [...itensAtual, ...itensAnt];
+      const infoPrefeitura = todasEntregas.find((it) => /prefeitura/i.test(String(it.instituicao || ""))) || todasEntregas[0];
+      const entregasRecentes = todasEntregas.filter((it) => it.entregavel).sort((a, b) => String(b.data_status || "").localeCompare(String(a.data_status || ""))).slice(0, 8).map((it) => ({
+        exercicio: it.exercicio,
+        entregavel: it.entregavel,
+        periodo: it.periodo,
+        periodicidade: it.periodicidade,
+        instituicao: it.instituicao,
+        dataStatus: it.data_status
+      }));
+      return res.json({
+        sucesso: true,
+        codigoIbge: codIbge,
+        populacao: infoPrefeitura?.populacao || null,
+        instituicao: infoPrefeitura?.instituicao || null,
+        entregasRecentes
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return res.status(502).json({
+      sucesso: false,
+      erro: err?.message || "SICONFI indispon\xEDvel no momento.",
+      entregasRecentes: []
+    });
+  }
+});
 async function startServer() {
-  const distPath = path.resolve(process.cwd(), "dist");
-  const hasDist = fs.existsSync(path.resolve(distPath, "index.html"));
+  const distPath = path2.resolve(process.cwd(), "dist");
+  const hasDist = fs2.existsSync(path2.resolve(distPath, "index.html"));
   const isProd = process.env.NODE_ENV === "production" || hasDist;
   if (isProd && hasDist) {
     app.use(express.static(distPath));
     app.get("*", (_req, res) => {
-      res.sendFile(path.resolve(distPath, "index.html"));
+      res.sendFile(path2.resolve(distPath, "index.html"));
     });
   } else {
     try {
+      const { createServer: createViteServer } = await import("vite");
       const vite = await createViteServer({
         server: {
           middlewareMode: true,
@@ -733,13 +1445,14 @@ async function startServer() {
       if (hasDist) {
         app.use(express.static(distPath));
         app.get("*", (_req, res) => {
-          res.sendFile(path.resolve(distPath, "index.html"));
+          res.sendFile(path2.resolve(distPath, "index.html"));
         });
       }
     }
   }
   const server = app.listen(port, "0.0.0.0", () => {
     console.log(`[GWS] Servidor rodando com sucesso em http://0.0.0.0:${port} (Modo: ${isProd ? "Produ\xE7\xE3o" : "Desenvolvimento"})`);
+    inicializarCapagEmSegundoPlano();
   });
   server.on("error", (err) => {
     console.error(`[GWS] Erro ao iniciar servidor na porta ${port}:`, err);

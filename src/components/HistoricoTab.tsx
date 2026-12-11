@@ -917,6 +917,9 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                               : 'bg-slate-400';
                           return (
                             <div className="flex items-center gap-2 min-w-0">
+                              <span className="truncate" title={lic.orgao}>
+                                {lic.orgao}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -928,9 +931,6 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                                 <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
                                 <span>{ente.capag}</span>
                               </button>
-                              <span className="truncate" title={lic.orgao}>
-                                {lic.orgao}
-                              </span>
                             </div>
                           );
                         })()}

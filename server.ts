@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import { execSync } from 'child_process';
@@ -1060,7 +1059,8 @@ app.get('/api/capag/ente/:codIbge', async (req, res) => {
 async function startServer() {
   const distPath = path.resolve(process.cwd(), 'dist');
   const hasDist = fs.existsSync(path.resolve(distPath, 'index.html'));
-  const isProd = process.env.NODE_ENV === 'production' || hasDist;
+  const rodandoViaServerTs = Boolean(process.argv[1] && process.argv[1].endsWith('server.ts'));
+  const isProd = process.env.NODE_ENV === 'production' || (hasDist && !rodandoViaServerTs);
 
   if (isProd && hasDist) {
     app.use(express.static(distPath));
@@ -1069,6 +1069,7 @@ async function startServer() {
     });
   } else {
     try {
+      const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: {
           middlewareMode: true,

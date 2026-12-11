@@ -659,6 +659,9 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                          {cobranca.prefeitura}
+                        </h3>
                         {(() => {
                           const matchData = capagPorOrgao[(cobranca.prefeitura || '').trim().toLowerCase()];
                           const ente = matchData?.match;
@@ -691,9 +694,6 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                             </button>
                           );
                         })()}
-                        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
-                          {cobranca.prefeitura}
-                        </h3>
                         <span
                           className={`text-[11px] font-bold px-2 py-0.5 rounded border ${analise.statusCor}`}
                         >
@@ -994,6 +994,9 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                   >
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                          {cobranca.prefeitura}
+                        </span>
                         {(() => {
                           const matchData = capagPorOrgao[(cobranca.prefeitura || '').trim().toLowerCase()];
                           const ente = matchData?.match;
@@ -1026,9 +1029,6 @@ export const CobrancasTab: React.FC<CobrancasTabProps> = ({
                             </button>
                           );
                         })()}
-                        <span className="font-bold text-slate-900 dark:text-white truncate">
-                          {cobranca.prefeitura}
-                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {cobranca.produto}

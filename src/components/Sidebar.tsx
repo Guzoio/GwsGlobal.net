@@ -416,19 +416,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           : 'text-slate-500 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
                       }`}
                     >
-                      Nota de pagamento STN
+                      Nota de pagamento
                     </div>
                   </div>
                 </div>
-                <span
-                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ml-2 ${
-                    abaAtiva === 'capag'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                  }`}
-                >
-                  STN
-                </span>
               </button>
 
               {/* Botão Documentos Oficiais (Retrátil Independente) */}
