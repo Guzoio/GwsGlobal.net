@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import JSZip from 'jszip';
 
 export interface CapagEnteRecord {
@@ -43,7 +44,15 @@ interface CapagCacheArquivo {
   registros: CapagEnteRecord[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
+function resolverDataDir(): string {
+  const viaCwd = path.resolve(process.cwd(), 'data');
+  if (fs.existsSync(path.join(viaCwd, 'capag_cache.json'))) return viaCwd;
+  const viaDir = path.resolve(CURRENT_DIR, 'data');
+  if (fs.existsSync(path.join(viaDir, 'capag_cache.json'))) return viaDir;
+  return fs.existsSync(viaCwd) ? viaCwd : viaDir;
+}
+const DATA_DIR = resolverDataDir();
 const CAPAG_CACHE_FILE = path.join(DATA_DIR, 'capag_cache.json');
 
 const CKAN_MUNICIPIOS_URL =
@@ -538,11 +547,15 @@ export async function garantirBaseCapag(): Promise<CapagCacheArquivo> {
 }
 
 export function inicializarCapagEmSegundoPlano() {
-  const existente = carregarCacheDoDisco();
-  if (!existente) {
-    sincronizarBaseCapag().catch(err => {
-      console.warn('[GWS CAPAG] Sincronização em segundo plano falhou (tentará sob demanda):', err?.message || err);
-    });
+  try {
+    const existente = carregarCacheDoDisco();
+    if (existente) {
+      console.log(`[GWS CAPAG] Cache em disco carregado (${existente.registros.length} entes).`);
+    } else {
+      console.log('[GWS CAPAG] Cache local ausente; sincronização será feita sob demanda ao abrir o módulo CAPAG.');
+    }
+  } catch (err: any) {
+    console.warn('[GWS CAPAG] Aviso ao inicializar cache CAPAG:', err?.message || err);
   }
 }
 

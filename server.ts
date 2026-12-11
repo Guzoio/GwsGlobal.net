@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import dotenv from 'dotenv';
 import {
@@ -14,8 +15,21 @@ import {
 
 dotenv.config();
 
+const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
+function resolverCaminhoProjeto(...segmentos: string[]): string {
+  const viaCwd = path.resolve(process.cwd(), ...segmentos);
+  if (fs.existsSync(viaCwd)) return viaCwd;
+  const viaDir = path.resolve(CURRENT_DIR, ...segmentos);
+  if (fs.existsSync(viaDir)) return viaDir;
+  return viaCwd;
+}
+
 const app = express();
-const port = parseInt(process.env.PORT || process.env.APP_PORT || '3000', 10);
+const rawPort = (process.env.PORT || process.env.APP_PORT || '3000').trim();
+const parsedPort = Number(rawPort);
+const isSocketListen = !Number.isInteger(parsedPort) || parsedPort <= 0;
+const listenTarget: number | string = isSocketListen ? rawPort : parsedPort;
+const port = isSocketListen ? 3000 : parsedPort;
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -32,8 +46,8 @@ app.use((req, res, next) => {
 
 // Servir favicon.ico explicitamente para evitar erro 503/404 em qualquer ambiente
 app.get('/favicon.ico', (_req, res) => {
-  const icoPath = path.resolve(process.cwd(), 'public/favicon.ico');
-  const jpgPath = path.resolve(process.cwd(), 'public/logo_gws_global.jpg');
+  const icoPath = resolverCaminhoProjeto('public', 'favicon.ico');
+  const jpgPath = resolverCaminhoProjeto('public', 'logo_gws_global.jpg');
   if (fs.existsSync(icoPath)) {
     return res.sendFile(icoPath);
   } else if (fs.existsSync(jpgPath)) {
@@ -98,6 +112,9 @@ app.get('/api/exportar/projeto-files', (_req, res) => {
       'index.html',
       'vite.config.ts',
       'server.ts',
+      'capagServer.ts',
+      'server.js',
+      'data/capag_cache.json',
       'app.py',
       'tsconfig.json',
       'README.md',
@@ -105,7 +122,7 @@ app.get('/api/exportar/projeto-files', (_req, res) => {
     ];
 
     for (const f of arquivosRaiz) {
-      const fullPath = path.join(rootDir, f);
+      const fullPath = resolverCaminhoProjeto(f);
       if (fs.existsSync(fullPath)) {
         const content = fs.readFileSync(fullPath, 'utf8');
         arquivos.push({ path: f, content, isBase64: false });
@@ -113,7 +130,7 @@ app.get('/api/exportar/projeto-files', (_req, res) => {
     }
 
     // Pasta src/
-    const srcArquivos = listarArquivosRecursivo(path.join(rootDir, 'src'), 'src');
+    const srcArquivos = listarArquivosRecursivo(resolverCaminhoProjeto('src'), 'src');
     arquivos = arquivos.concat(srcArquivos);
 
     return res.json({ sucesso: true, arquivos });
@@ -170,7 +187,7 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in files:
             full = os.path.join(root, f)
             z.write(full, full)
-    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
+    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'capagServer.ts', 'server.js', 'data/capag_cache.json', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
         if os.path.exists(f):
             z.write(f, f)"`
     );
@@ -424,11 +441,15 @@ app.get('/api/noticias', async (_req, res) => {
 // ====================================================================
 // PERSISTÊNCIA DO MÓDULO BLL COMPRAS (DADOS DE SESSÃO/MENSAGENS DO ROBÔ)
 // ====================================================================
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = resolverCaminhoProjeto('data');
 const BLL_DB_FILE = path.join(DATA_DIR, 'bll_db.json');
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+} catch (err) {
+  console.warn('[GWS] Aviso ao garantir pasta data/:', err);
 }
 
 interface BllDb {
@@ -1057,16 +1078,21 @@ app.get('/api/capag/ente/:codIbge', async (req, res) => {
 
 // Inicialização de ambiente (Vite middleware no desenvolvimento ou estático na produção)
 async function startServer() {
-  const distPath = path.resolve(process.cwd(), 'dist');
+  const distPath = resolverCaminhoProjeto('dist');
   const hasDist = fs.existsSync(path.resolve(distPath, 'index.html'));
   const rodandoViaServerTs = Boolean(process.argv[1] && process.argv[1].endsWith('server.ts'));
-  const isProd = process.env.NODE_ENV === 'production' || (hasDist && !rodandoViaServerTs);
+  const isProd = process.env.NODE_ENV === 'production' || !rodandoViaServerTs;
 
-  if (isProd && hasDist) {
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
-    });
+  if (isProd) {
+    if (hasDist) {
+      app.use(express.static(distPath));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/')) return next();
+        return res.sendFile(path.resolve(distPath, 'index.html'));
+      });
+    } else {
+      console.warn('[GWS] Pasta dist/ não encontrada em produção. Execute npm run build.');
+    }
   } else {
     try {
       const { createServer: createViteServer } = await import('vite');
@@ -1085,20 +1111,30 @@ async function startServer() {
       console.warn('Vite dev server failed to start, falling back to static:', viteErr);
       if (hasDist) {
         app.use(express.static(distPath));
-        app.get('*', (_req, res) => {
-          res.sendFile(path.resolve(distPath, 'index.html'));
+        app.get('*', (req, res, next) => {
+          if (req.path.startsWith('/api/')) return next();
+          return res.sendFile(path.resolve(distPath, 'index.html'));
         });
       }
     }
   }
 
-  const server = app.listen(port, '0.0.0.0', () => {
-    console.log(`[GWS] Servidor rodando com sucesso em http://0.0.0.0:${port} (Modo: ${isProd ? 'Produção' : 'Desenvolvimento'})`);
+  const aoIniciar = () => {
+    console.log(
+      `[GWS] Servidor rodando com sucesso em ${
+        typeof listenTarget === 'string' ? listenTarget : `http://0.0.0.0:${listenTarget}`
+      } (Modo: ${isProd ? 'Produção' : 'Desenvolvimento'})`
+    );
     inicializarCapagEmSegundoPlano();
-  });
+  };
+
+  const server =
+    typeof listenTarget === 'string'
+      ? app.listen(listenTarget, aoIniciar)
+      : app.listen(listenTarget, '0.0.0.0', aoIniciar);
 
   server.on('error', (err: any) => {
-    console.error(`[GWS] Erro ao iniciar servidor na porta ${port}:`, err);
+    console.error(`[GWS] Erro ao iniciar servidor (${listenTarget}):`, err);
   });
 }
 

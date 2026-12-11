@@ -2,14 +2,24 @@
 import express from "express";
 import path2 from "path";
 import fs2 from "fs";
+import { fileURLToPath as fileURLToPath2 } from "url";
 import { execSync } from "child_process";
 import dotenv from "dotenv";
 
 // capagServer.ts
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import JSZip from "jszip";
-var DATA_DIR = path.resolve(process.cwd(), "data");
+var CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
+function resolverDataDir() {
+  const viaCwd = path.resolve(process.cwd(), "data");
+  if (fs.existsSync(path.join(viaCwd, "capag_cache.json"))) return viaCwd;
+  const viaDir = path.resolve(CURRENT_DIR, "data");
+  if (fs.existsSync(path.join(viaDir, "capag_cache.json"))) return viaDir;
+  return fs.existsSync(viaCwd) ? viaCwd : viaDir;
+}
+var DATA_DIR = resolverDataDir();
 var CAPAG_CACHE_FILE = path.join(DATA_DIR, "capag_cache.json");
 var CKAN_MUNICIPIOS_URL = "https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=capag-municipios";
 var CKAN_ESTADOS_URL = "https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=capag-estados";
@@ -453,11 +463,15 @@ async function garantirBaseCapag() {
   return sincronizarBaseCapag();
 }
 function inicializarCapagEmSegundoPlano() {
-  const existente = carregarCacheDoDisco();
-  if (!existente) {
-    sincronizarBaseCapag().catch((err) => {
-      console.warn("[GWS CAPAG] Sincroniza\xE7\xE3o em segundo plano falhou (tentar\xE1 sob demanda):", err?.message || err);
-    });
+  try {
+    const existente = carregarCacheDoDisco();
+    if (existente) {
+      console.log(`[GWS CAPAG] Cache em disco carregado (${existente.registros.length} entes).`);
+    } else {
+      console.log("[GWS CAPAG] Cache local ausente; sincroniza\xE7\xE3o ser\xE1 feita sob demanda ao abrir o m\xF3dulo CAPAG.");
+    }
+  } catch (err) {
+    console.warn("[GWS CAPAG] Aviso ao inicializar cache CAPAG:", err?.message || err);
   }
 }
 function obterStatusCapag() {
@@ -599,8 +613,20 @@ function buscarRegistrosCapag(query, uf, limite = 40) {
 
 // server.ts
 dotenv.config();
+var CURRENT_DIR2 = path2.dirname(fileURLToPath2(import.meta.url));
+function resolverCaminhoProjeto(...segmentos) {
+  const viaCwd = path2.resolve(process.cwd(), ...segmentos);
+  if (fs2.existsSync(viaCwd)) return viaCwd;
+  const viaDir = path2.resolve(CURRENT_DIR2, ...segmentos);
+  if (fs2.existsSync(viaDir)) return viaDir;
+  return viaCwd;
+}
 var app = express();
-var port = parseInt(process.env.PORT || process.env.APP_PORT || "3000", 10);
+var rawPort = (process.env.PORT || process.env.APP_PORT || "3000").trim();
+var parsedPort = Number(rawPort);
+var isSocketListen = !Number.isInteger(parsedPort) || parsedPort <= 0;
+var listenTarget = isSocketListen ? rawPort : parsedPort;
+var port = isSocketListen ? 3e3 : parsedPort;
 app.use(express.json({ limit: "10mb" }));
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -612,8 +638,8 @@ app.use((req, res, next) => {
   next();
 });
 app.get("/favicon.ico", (_req, res) => {
-  const icoPath = path2.resolve(process.cwd(), "public/favicon.ico");
-  const jpgPath = path2.resolve(process.cwd(), "public/logo_gws_global.jpg");
+  const icoPath = resolverCaminhoProjeto("public", "favicon.ico");
+  const jpgPath = resolverCaminhoProjeto("public", "logo_gws_global.jpg");
   if (fs2.existsSync(icoPath)) {
     return res.sendFile(icoPath);
   } else if (fs2.existsSync(jpgPath)) {
@@ -669,19 +695,22 @@ app.get("/api/exportar/projeto-files", (_req, res) => {
       "index.html",
       "vite.config.ts",
       "server.ts",
+      "capagServer.ts",
+      "server.js",
+      "data/capag_cache.json",
       "app.py",
       "tsconfig.json",
       "README.md",
       "metadata.json"
     ];
     for (const f of arquivosRaiz) {
-      const fullPath = path2.join(rootDir, f);
+      const fullPath = resolverCaminhoProjeto(f);
       if (fs2.existsSync(fullPath)) {
         const content = fs2.readFileSync(fullPath, "utf8");
         arquivos.push({ path: f, content, isBase64: false });
       }
     }
-    const srcArquivos = listarArquivosRecursivo(path2.join(rootDir, "src"), "src");
+    const srcArquivos = listarArquivosRecursivo(resolverCaminhoProjeto("src"), "src");
     arquivos = arquivos.concat(srcArquivos);
     return res.json({ sucesso: true, arquivos });
   } catch (error) {
@@ -729,7 +758,7 @@ with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in files:
             full = os.path.join(root, f)
             z.write(full, full)
-    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
+    for f in ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'server.ts', 'capagServer.ts', 'server.js', 'data/capag_cache.json', 'app.py', 'tsconfig.json', 'README.md', 'metadata.json']:
         if os.path.exists(f):
             z.write(f, f)"`
     );
@@ -907,10 +936,14 @@ app.get("/api/noticias", async (_req, res) => {
     return res.status(500).json({ sucesso: false, erro: "Erro ao obter not\xEDcias.", itens: [] });
   }
 });
-var DATA_DIR2 = path2.resolve(process.cwd(), "data");
+var DATA_DIR2 = resolverCaminhoProjeto("data");
 var BLL_DB_FILE = path2.join(DATA_DIR2, "bll_db.json");
-if (!fs2.existsSync(DATA_DIR2)) {
-  fs2.mkdirSync(DATA_DIR2, { recursive: true });
+try {
+  if (!fs2.existsSync(DATA_DIR2)) {
+    fs2.mkdirSync(DATA_DIR2, { recursive: true });
+  }
+} catch (err) {
+  console.warn("[GWS] Aviso ao garantir pasta data/:", err);
 }
 var dbData = {
   bllConfig: {
@@ -1418,14 +1451,20 @@ app.get("/api/capag/ente/:codIbge", async (req, res) => {
   }
 });
 async function startServer() {
-  const distPath = path2.resolve(process.cwd(), "dist");
+  const distPath = resolverCaminhoProjeto("dist");
   const hasDist = fs2.existsSync(path2.resolve(distPath, "index.html"));
-  const isProd = process.env.NODE_ENV === "production" || hasDist;
-  if (isProd && hasDist) {
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
-      res.sendFile(path2.resolve(distPath, "index.html"));
-    });
+  const rodandoViaServerTs = Boolean(process.argv[1] && process.argv[1].endsWith("server.ts"));
+  const isProd = process.env.NODE_ENV === "production" || !rodandoViaServerTs;
+  if (isProd) {
+    if (hasDist) {
+      app.use(express.static(distPath));
+      app.get("*", (req, res, next) => {
+        if (req.path.startsWith("/api/")) return next();
+        return res.sendFile(path2.resolve(distPath, "index.html"));
+      });
+    } else {
+      console.warn("[GWS] Pasta dist/ n\xE3o encontrada em produ\xE7\xE3o. Execute npm run build.");
+    }
   } else {
     try {
       const { createServer: createViteServer } = await import("vite");
@@ -1444,18 +1483,22 @@ async function startServer() {
       console.warn("Vite dev server failed to start, falling back to static:", viteErr);
       if (hasDist) {
         app.use(express.static(distPath));
-        app.get("*", (_req, res) => {
-          res.sendFile(path2.resolve(distPath, "index.html"));
+        app.get("*", (req, res, next) => {
+          if (req.path.startsWith("/api/")) return next();
+          return res.sendFile(path2.resolve(distPath, "index.html"));
         });
       }
     }
   }
-  const server = app.listen(port, "0.0.0.0", () => {
-    console.log(`[GWS] Servidor rodando com sucesso em http://0.0.0.0:${port} (Modo: ${isProd ? "Produ\xE7\xE3o" : "Desenvolvimento"})`);
+  const aoIniciar = () => {
+    console.log(
+      `[GWS] Servidor rodando com sucesso em ${typeof listenTarget === "string" ? listenTarget : `http://0.0.0.0:${listenTarget}`} (Modo: ${isProd ? "Produ\xE7\xE3o" : "Desenvolvimento"})`
+    );
     inicializarCapagEmSegundoPlano();
-  });
+  };
+  const server = typeof listenTarget === "string" ? app.listen(listenTarget, aoIniciar) : app.listen(listenTarget, "0.0.0.0", aoIniciar);
   server.on("error", (err) => {
-    console.error(`[GWS] Erro ao iniciar servidor na porta ${port}:`, err);
+    console.error(`[GWS] Erro ao iniciar servidor (${listenTarget}):`, err);
   });
 }
 startServer();
