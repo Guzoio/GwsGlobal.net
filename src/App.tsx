@@ -257,8 +257,9 @@ export default function App() {
   const [timbradoConfig, setTimbradoConfig] = useState<PapelTimbradoConfig>(() =>
     obterPapelTimbradoConfig()
   );
-  const [calculadoraAberta, setCalculadoraAberta] = useState<boolean>(false);
   const [calculadoraMinimizada, setCalculadoraMinimizada] = useState<boolean>(false);
+  const [progressoPdf, setProgressoPdf] = useState<number | null>(null);
+  const progressoPdfTimerRef = useRef<number | null>(null);
   const [dadosCalculadoraParaItem, setDadosCalculadoraParaItem] = useState<DadosCalculadoraEnviar | null>(null);
   const [sidebarMobileAberta, setSidebarMobileAberta] = useState<boolean>(false);
   const [sidebarDesktopAberta, setSidebarDesktopAberta] = useState<boolean>(() => {
@@ -1350,6 +1351,8 @@ export default function App() {
 
   // Geração e Download do Arquivo PDF com Timbrado (apenas itens selecionados no quadrinho)
   const handleGerarPdf = async () => {
+    if (progressoPdf !== null) return;
+
     const licAtual = licitacoes.find(l => Number(l.id) === Number(licitacaoSelecionadaId)) || licitacoes[0];
     if (!licAtual) {
       mostrarToast('Nenhuma licitação selecionada.', 'erro');
@@ -1363,15 +1366,28 @@ export default function App() {
       return;
     }
 
+    if (progressoPdfTimerRef.current) {
+      window.clearTimeout(progressoPdfTimerRef.current);
+      progressoPdfTimerRef.current = null;
+    }
+
     try {
-      mostrarToast(`Gerando proposta em PDF com ${itensDaLic.length} item(ns) selecionado(s)...`);
-      const blob = await gerarArquivoPdf(licAtual, itensDaLic, timbradoConfig);
+      setProgressoPdf(2);
+      const blob = await gerarArquivoPdf(licAtual, itensDaLic, timbradoConfig, pct => {
+        setProgressoPdf(pct);
+      });
       const sanitizado = (licAtual.processo_pregao || 'sem_numero').replace(/[/\\?%*:|"<>]/g, '_').trim();
       const nomeArquivo = `Proposta+catalogo ${sanitizado}.pdf`;
       baixarBlobPdf(blob, nomeArquivo);
+      setProgressoPdf(100);
       mostrarToast('Documento PDF gerado e baixado com sucesso!');
+      progressoPdfTimerRef.current = window.setTimeout(() => {
+        setProgressoPdf(null);
+        progressoPdfTimerRef.current = null;
+      }, 850);
     } catch (err) {
       console.error('Erro ao gerar PDF:', err);
+      setProgressoPdf(null);
       mostrarToast('Erro ao gerar o arquivo PDF.', 'erro');
     }
   };
@@ -1409,19 +1425,16 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#D4DAE2] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 relative overflow-x-hidden">
-      {/* Barra de navegação do topo (Menu, Logo, Nuvem, Tema, Calcular e Sair) */}
+      {/* Barra de navegação do topo (Menu, Logo, Nuvem, Tema e Sair; Calcular apenas na edição) */}
       <Header
         sidebarAberta={sidebarMobileAberta}
         sidebarDesktopAberta={sidebarDesktopAberta}
         onToggleSidebar={handleToggleSidebar}
         onVoltar={handleVoltar}
         podeVoltar={historicoNavegacao.length > 0 || abaAtiva !== 'historico'}
+        mostrarCalculadora={abaAtiva === 'montar'}
         onAbrirCalculadora={() => {
-          if (abaAtiva === 'montar') {
-            setCalculadoraMinimizada(false);
-          } else {
-            setCalculadoraAberta(prev => !prev);
-          }
+          setCalculadoraMinimizada(prev => !prev);
         }}
         onLogout={handleLogout}
         statusNuvem={statusNuvem}
@@ -1435,26 +1448,18 @@ export default function App() {
         onConcluirAvisoPregoeiro={handleConcluirAvisoPregoeiro}
       />
 
-      {/* Painel lateral deslizante da Calculadora de Limite de Oferta (Fixo na aba Montar Proposta) */}
+      {/* Painel lateral deslizante da Calculadora Pitágoras (Exclusivo da edição de licitações) */}
       <CalculadoraOfertaDrawer
-        aberto={abaAtiva === 'montar' ? true : calculadoraAberta}
+        aberto={abaAtiva === 'montar'}
         modoFixo={abaAtiva === 'montar'}
         minimizada={abaAtiva === 'montar' ? calculadoraMinimizada : false}
         onAlternarMinimizar={() => setCalculadoraMinimizada(prev => !prev)}
         onEnviarParaItem={(dados) => {
           setDadosCalculadoraParaItem({ ...dados, idEnvio: Date.now() });
-          if (abaAtiva !== 'montar') {
-            navegarPara('montar');
-            setCalculadoraAberta(false);
-          }
           mostrarToast('Valores enviados da calculadora para o item!', 'sucesso');
         }}
         onFechar={() => {
-          if (abaAtiva === 'montar') {
-            setCalculadoraMinimizada(true);
-          } else {
-            setCalculadoraAberta(false);
-          }
+          setCalculadoraMinimizada(true);
         }}
       />
 
@@ -1708,7 +1713,6 @@ export default function App() {
             onToggleHomologada={handleToggleHomologada}
             onSalvarAvisoPregoeiro={handleSalvarAvisoPregoeiro}
             onRemoverAvisoPregoeiro={handleRemoverAvisoPregoeiro}
-            onAbrirCalculadora={() => setCalculadoraAberta(true)}
             onAbrirDeclaracao={lic => {
               setLicitacaoParaDeclaracao(lic || null);
               setModalDeclaracaoAberto(true);
@@ -1802,8 +1806,7 @@ export default function App() {
             onExcluirItem={handleExcluirItem}
             onAtualizarDataProposta={handleAtualizarDataProposta}
             onGerarPdf={handleGerarPdf}
-            onVisualizarPdf={() => navegarPara('preview')}
-            onIrParaTimbrado={() => navegarPara('timbrado')}
+            progressoPdf={progressoPdf}
             onForcarSalvarProposta={handleForcarSalvarProposta}
             onAtualizarUfLicitacao={handleAtualizarUfLicitacao}
             calculadoraFixaAberta={abaAtiva === 'montar' && !calculadoraMinimizada}

@@ -46,12 +46,12 @@ app.use((req, res, next) => {
 
 // Servir favicon.ico explicitamente para evitar erro 503/404 em qualquer ambiente
 app.get('/favicon.ico', (_req, res) => {
+  const logoPngPath = resolverCaminhoProjeto('public', 'assets', 'aistudio', 'image-Photoroom_ee5f3f05.png');
   const icoPath = resolverCaminhoProjeto('public', 'favicon.ico');
-  const jpgPath = resolverCaminhoProjeto('public', 'logo_gws_global.jpg');
-  if (fs.existsSync(icoPath)) {
+  if (fs.existsSync(logoPngPath)) {
+    return res.sendFile(logoPngPath);
+  } else if (fs.existsSync(icoPath)) {
     return res.sendFile(icoPath);
-  } else if (fs.existsSync(jpgPath)) {
-    return res.sendFile(jpgPath);
   }
   return res.status(204).end();
 });
@@ -129,9 +129,10 @@ app.get('/api/exportar/projeto-files', (_req, res) => {
       }
     }
 
-    // Pasta src/
+    // Pasta src/ e public/
     const srcArquivos = listarArquivosRecursivo(resolverCaminhoProjeto('src'), 'src');
-    arquivos = arquivos.concat(srcArquivos);
+    const publicArquivos = listarArquivosRecursivo(resolverCaminhoProjeto('public'), 'public');
+    arquivos = arquivos.concat(srcArquivos, publicArquivos);
 
     return res.json({ sucesso: true, arquivos });
   } catch (error: any) {
@@ -184,6 +185,10 @@ app.get('/api/exportar/projeto-completo-zip', (_req, res) => {
       `python3 -c "import zipfile, os
 with zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED) as z:
     for root, dirs, files in os.walk('src'):
+        for f in files:
+            full = os.path.join(root, f)
+            z.write(full, full)
+    for root, dirs, files in os.walk('public'):
         for f in files:
             full = os.path.join(root, f)
             z.write(full, full)

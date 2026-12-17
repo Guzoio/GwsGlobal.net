@@ -118,13 +118,13 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
         type="button"
         onClick={onAlternarMinimizar}
         className="fixed right-0 top-24 z-30 bg-[#0F2C59] hover:bg-[#163C78] text-white py-3 px-3.5 rounded-l-md border-l-2 border-y border-amber-400/70 flex items-center gap-2 cursor-pointer transition-colors group"
-        title="Abrir Calculadora de Limite de Oferta (Fixo)"
+        title="Abrir Pitágoras"
       >
         <div className="w-6 h-6 rounded-md bg-white/10 text-amber-400 flex items-center justify-center">
           <Calculator className="w-3.5 h-3.5" />
         </div>
         <span className="text-xs font-bold tracking-tight text-white hidden sm:inline">
-          Calculadora de Oferta
+          Pitágoras
         </span>
         <ChevronLeft className="w-4 h-4 text-amber-400" />
       </button>
@@ -167,13 +167,8 @@ export const CalculadoraOfertaDrawer: React.FC<CalculadoraOfertaDrawerProps> = (
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-white tracking-tight truncate">
-                  Calculadora de Ofertas
+                  Pitágoras
                 </h2>
-                {modoFixo && (
-                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                    Fixa
-                  </span>
-                )}
               </div>
               <p className="text-[10px] text-slate-300 truncate">
                 Viabilidade & limite de lance

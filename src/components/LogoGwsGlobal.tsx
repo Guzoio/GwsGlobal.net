@@ -1,5 +1,6 @@
 import React from 'react';
-import logoOficialImg from '../assets/images/gws_global_logo_1790552592538.jpg';
+
+const LOGO_OFICIAL_SRC = '/assets/aistudio/image-Photoroom_ee5f3f05.png';
 
 interface LogoGwsGlobalProps {
   className?: string;
@@ -9,8 +10,7 @@ interface LogoGwsGlobalProps {
 }
 
 /**
- * Logotipo oficial GWS Global:
- * Emblema circular com letra 'G' metálica cromada 3D, 'W' azul marinho e 'S' em fita orbital com frisos prateados.
+ * Logotipo oficial GWS Global enviado pelo usuário.
  */
 export const LogoGwsGlobal: React.FC<LogoGwsGlobalProps> = ({
   className = 'w-10 h-10',
@@ -26,15 +26,14 @@ export const LogoGwsGlobal: React.FC<LogoGwsGlobalProps> = ({
       >
         <div className="relative w-full h-full rounded-xl overflow-hidden shadow-sm border border-slate-700/30 bg-[#07172F] flex items-center justify-center shrink-0">
           <img
-            src={logoOficialImg}
+            src={LOGO_OFICIAL_SRC}
             alt="Logo Oficial GWS Global"
-            className="w-full h-full object-cover select-none"
-            referrerPolicy="no-referrer"
+            className="w-full h-full object-contain scale-[1.16] translate-y-[3%] select-none pointer-events-none"
           />
         </div>
         {mostrarTexto && (
           <span className="text-xl font-black tracking-tight text-slate-900 leading-none">
-            GWS GLOBAL.net
+            GWS Global
           </span>
         )}
       </div>

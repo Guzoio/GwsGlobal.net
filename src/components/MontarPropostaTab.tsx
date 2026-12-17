@@ -6,12 +6,10 @@ import {
   Image as ImageIcon,
   Trash2,
   FileDown,
-  Eye,
   Check,
   AlertCircle,
   AlertTriangle,
   Plus,
-  Sliders,
   Target,
   Edit3,
   X,
@@ -49,6 +47,36 @@ import { EditorDescricaoTecnica } from './EditorDescricaoTecnica';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { DadosCalculadoraEnviar } from './CalculadoraOfertaDrawer';
 
+const PROGRESSO_LIQUIDO_CLASSES = [
+  'translate-y-full rounded-t-2xl',
+  'translate-y-[95%] rounded-t-2xl',
+  'translate-y-[90%] rounded-t-2xl',
+  'translate-y-[85%] rounded-t-2xl',
+  'translate-y-[80%] rounded-t-2xl',
+  'translate-y-[75%] rounded-t-xl',
+  'translate-y-[70%] rounded-t-xl',
+  'translate-y-[65%] rounded-t-xl',
+  'translate-y-[60%] rounded-t-xl',
+  'translate-y-[55%] rounded-t-xl',
+  'translate-y-[50%] rounded-t-xl',
+  'translate-y-[45%] rounded-t-xl',
+  'translate-y-[40%] rounded-t-xl',
+  'translate-y-[35%] rounded-t-xl',
+  'translate-y-[30%] rounded-t-xl',
+  'translate-y-[25%] rounded-t-lg',
+  'translate-y-[20%] rounded-t-lg',
+  'translate-y-[15%] rounded-t-lg',
+  'translate-y-[10%] rounded-t-md',
+  'translate-y-[5%] rounded-t-sm',
+  'translate-y-0 rounded-none',
+] as const;
+
+function obterClasseLiquidProgresso(progresso: number): string {
+  const clamped = Math.max(0, Math.min(100, progresso));
+  const idx = Math.min(PROGRESSO_LIQUIDO_CLASSES.length - 1, Math.round(clamped / 5));
+  return PROGRESSO_LIQUIDO_CLASSES[idx];
+}
+
 interface MontarPropostaTabProps {
   licitacoes: Licitacao[];
   licitacaoSelecionadaId: number | null;
@@ -61,8 +89,7 @@ interface MontarPropostaTabProps {
   onExcluirItem: (itemId: number) => void;
   onAtualizarDataProposta?: (licId: number, novaData: string) => void;
   onGerarPdf: () => void;
-  onVisualizarPdf: () => void;
-  onIrParaTimbrado?: () => void;
+  progressoPdf?: number | null;
   onForcarSalvarProposta?: (licId: number) => Promise<boolean>;
   onAtualizarUfLicitacao?: (licId: number, novaUf: string) => void;
   calculadoraFixaAberta?: boolean;
@@ -82,8 +109,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   onExcluirItem,
   onAtualizarDataProposta,
   onGerarPdf,
-  onVisualizarPdf,
-  onIrParaTimbrado,
+  progressoPdf = null,
   onForcarSalvarProposta,
   onAtualizarUfLicitacao,
   calculadoraFixaAberta = false,
@@ -1462,7 +1488,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
               ) : (
                 <>
                   <Plus className="w-4 h-4 text-amber-400" />
-                  Salvar Item na Licitação
+                  SALVAR
                 </>
               )}
             </button>
@@ -1485,35 +1511,56 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {onIrParaTimbrado && (
-              <button
-                onClick={onIrParaTimbrado}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer"
-                title="Configurar Imagem do Cabeçalho e Rodapé"
-              >
-                <Sliders className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-                Papel Timbrado
-              </button>
-            )}
-            <button
-              onClick={onVisualizarPdf}
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-              Ver Modelo PDF
-            </button>
             <button
               onClick={onGerarPdf}
-              disabled={nenhumEstaSelecionado}
-              className="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 uppercase tracking-wider"
+              disabled={nenhumEstaSelecionado || progressoPdf !== null}
+              className={`relative overflow-hidden min-w-[138px] justify-center px-4 py-2 text-xs font-bold rounded-md transition-colors duration-200 flex items-center gap-1.5 uppercase tracking-wider border ${
+                progressoPdf !== null
+                  ? `cursor-wait bg-amber-100 dark:bg-slate-800 border-amber-400 dark:border-amber-500/70 ${
+                      progressoPdf >= 55 ? 'text-slate-950' : 'text-slate-950 dark:text-amber-200'
+                    }`
+                  : 'cursor-pointer bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-400 disabled:opacity-50'
+              }`}
               title={
                 nenhumEstaSelecionado
-                  ? 'Marque ao menos um item no quadrinho para gerar o PDF'
-                  : `Gerar PDF com os ${itensSelecionados.length} itens marcados`
+                  ? 'Marque ao menos um item no quadrinho para baixar o PDF'
+                  : progressoPdf !== null
+                  ? `Gerando e baixando PDF (${progressoPdf}%)`
+                  : `Baixar PDF com os ${itensSelecionados.length} itens marcados`
               }
             >
-              <FileDown className="w-3.5 h-3.5 text-slate-950" />
-              GERAR E BAIXAR DOCUMENTO EM PDF ({itensSelecionados.length})
+              {progressoPdf !== null && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+                >
+                  <span
+                    className={`absolute inset-0 transition-all duration-300 ease-out ${
+                      progressoPdf >= 100
+                        ? 'bg-emerald-400 dark:bg-emerald-400'
+                        : 'bg-amber-400 dark:bg-amber-400'
+                    } ${obterClasseLiquidProgresso(progressoPdf)}`}
+                  />
+                </span>
+              )}
+              <span className="relative z-10 flex items-center gap-1.5">
+                {progressoPdf === null ? (
+                  <>
+                    <FileDown className="w-3.5 h-3.5 shrink-0" />
+                    <span>BAIXAR PDF</span>
+                  </>
+                ) : progressoPdf >= 100 ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>BAIXADO!</span>
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="w-3.5 h-3.5 shrink-0 animate-bounce" />
+                    <span>BAIXANDO {progressoPdf}%</span>
+                  </>
+                )}
+              </span>
             </button>
           </div>
         </div>

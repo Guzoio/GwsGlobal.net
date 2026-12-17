@@ -4,7 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GWS GLOBAL.net</title>
-    <link rel="icon" type="image/jpeg" href="/logo_gws_global.jpg" />
+    <link id="app-favicon" rel="icon" type="image/png" href="/assets/aistudio/image-Photoroom_ee5f3f05.png?v=2" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/image-Photoroom_ee5f3f05.png?v=2" />
+    <script>
+      (function() {
+        try {
+          var img = new Image();
+          img.onload = function() {
+            var size = 64;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            var r = 14;
+            ctx.fillStyle = '#0B1D3A';
+            ctx.beginPath();
+            ctx.moveTo(r, 0);
+            ctx.lineTo(size - r, 0);
+            ctx.quadraticCurveTo(size, 0, size, r);
+            ctx.lineTo(size, size - r);
+            ctx.quadraticCurveTo(size, size, size - r, size);
+            ctx.lineTo(r, size);
+            ctx.quadraticCurveTo(0, size, 0, size - r);
+            ctx.lineTo(0, r);
+            ctx.quadraticCurveTo(0, 0, r, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.drawImage(img, 45, 25, 535, 535, 3, 3, size - 6, size - 6);
+            var link = document.getElementById('app-favicon');
+            if (link) link.href = canvas.toDataURL('image/png');
+          };
+          img.src = '/assets/aistudio/image-Photoroom_ee5f3f05.png';
+        } catch (e) {}
+      })();
+    </script>
     <meta name="description" content="GWS GLOBAL.net - Sistema de gestão de licitações, propostas comerciais e catálogo técnico em PDF com papel timbrado." />
     <meta property="og:title" content="GWS GLOBAL.net" />
     <meta property="og:description" content="GWS GLOBAL.net - Sistema de gestão de licitações, propostas comerciais e catálogo técnico em PDF com papel timbrado." />

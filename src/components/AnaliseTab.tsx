@@ -23,6 +23,10 @@ import {
   Percent,
   Layers,
   Trophy,
+  Receipt,
+  Landmark,
+  Coins,
+  CheckSquare,
 } from 'lucide-react';
 
 interface AnaliseTabProps {
@@ -107,6 +111,93 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
     if (!estadoFiltro) return null;
     return analises.listaEstados.find(e => e.sigla === estadoFiltro) || null;
   }, [estadoFiltro, analises]);
+
+  // Escopo dinâmico para os quadros de resumo e Quadro Técnico (respeita filtro de UF e responsável)
+  const licitacoesEscopo = useMemo(() => {
+    return licitacoesDoEstado.filter(l => {
+      if (!responsavelFiltro) return true;
+      const respLic = (l.responsavel || 'Não informado').trim().toLowerCase();
+      return respLic === responsavelFiltro.trim().toLowerCase();
+    });
+  }, [licitacoesDoEstado, responsavelFiltro]);
+
+  const itensEscopo = useMemo(() => {
+    const idsLic = new Set(licitacoesEscopo.map(l => Number(l.id)));
+    return itens.filter(i => idsLic.has(Number(i.licitacao_id)));
+  }, [itens, licitacoesEscopo]);
+
+  const itensVencidosEscopo = useMemo(() => {
+    return itensEscopo.filter(i => i.selecionado !== false);
+  }, [itensEscopo]);
+
+  const valorTotalDisputa = useMemo(() => {
+    return itensEscopo.reduce(
+      (acc, it) => acc + (it.valor_total || (it.quantidade * it.valor_unitario) || 0),
+      0
+    );
+  }, [itensEscopo]);
+
+  const valorTotalVencidos = useMemo(() => {
+    return itensVencidosEscopo.reduce(
+      (acc, it) => acc + (it.valor_total || (it.quantidade * it.valor_unitario) || 0),
+      0
+    );
+  }, [itensVencidosEscopo]);
+
+  // Quadro Técnico: Consolidação de Lucro Líquido Real, Impostos e Custo com Fornecedores
+  const metricasTecnicasLucro = useMemo(() => {
+    const itensComLucro = itensEscopo.filter(
+      i => i.custo_fornecedor !== undefined && i.custo_fornecedor > 0
+    );
+
+    let totalFaturamentoGanho = 0;
+    let totalCustoFornecedores = 0;
+    let totalImpostos = 0;
+    let totalOutrosCustos = 0;
+    let totalLucroLiquido = 0;
+
+    itensComLucro.forEach(it => {
+      const qtd = Math.max(1, it.quantidade || 1);
+      const valorGanhoUnit =
+        it.valor_ganho !== undefined && it.valor_ganho > 0
+          ? it.valor_ganho
+          : it.lance_minimo !== undefined && it.lance_minimo > 0
+          ? it.lance_minimo
+          : it.valor_unitario;
+
+      const faturamentoItem = valorGanhoUnit * qtd;
+      const custoFornecItem = (it.custo_fornecedor || 0) * qtd;
+      const aliquota = it.aliquota_imposto !== undefined ? it.aliquota_imposto : 10;
+      const impostoItem = faturamentoItem * (aliquota / 100);
+      const outrosItem = it.outros_custos || 0;
+      const lucroItem = faturamentoItem - custoFornecItem - impostoItem - outrosItem;
+
+      totalFaturamentoGanho += faturamentoItem;
+      totalCustoFornecedores += custoFornecItem;
+      totalImpostos += impostoItem;
+      totalOutrosCustos += outrosItem;
+      totalLucroLiquido += lucroItem;
+    });
+
+    const margemLiquidaMedia =
+      totalFaturamentoGanho > 0 ? (totalLucroLiquido / totalFaturamentoGanho) * 100 : 0;
+    const retornoSobreCusto =
+      totalCustoFornecedores > 0 ? (totalLucroLiquido / totalCustoFornecedores) * 100 : 0;
+    const aliquotaMediaPonderada =
+      totalFaturamentoGanho > 0 ? (totalImpostos / totalFaturamentoGanho) * 100 : 10;
+
+    return {
+      quantidadeItensAnalisados: itensComLucro.length,
+      totalFaturamentoGanho,
+      totalCustoFornecedores,
+      totalImpostos,
+      totalOutrosCustos,
+      totalLucroLiquido,
+      margemLiquidaMedia,
+      retornoSobreCusto,
+      aliquotaMediaPonderada,
+    };
+  }, [itensEscopo]);
 
   return (
     <div className="space-y-5 pb-12">
@@ -230,90 +321,207 @@ export const AnaliseTab: React.FC<AnaliseTabProps> = ({
         </div>
       ) : (
         <>
-      {/* Cards de Métricas Principais (KPIs) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* Total de Licitações */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Total Licitações
-            </span>
-            <Layers className="w-4 h-4 text-blue-500" />
+      {/* Cards de Métricas Principais (Total de Licitações, Valores em Disputa, Valores Vencidos e Estados Atendidos) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Total de Licitações */}
+        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex items-center gap-3.5 transition-colors">
+          <div className="p-3 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 shrink-0">
+            <Landmark className="w-5 h-5" />
           </div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-            {analises.kpis.totalLicitacoes}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono">
-              {analises.kpis.totalHomologadas} homologadas
-            </span>
-            <span className="font-mono">({analises.kpis.taxaSucesso}%)</span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+              Total de Licitações
+            </div>
+            <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums">
+              {licitacoesEscopo.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {estadoFiltro
+                ? `Em ${infoEstadoSelecionado?.nome || estadoFiltro} (${analises.kpis.totalLicitacoes} no total)`
+                : `${analises.kpis.totalHomologadas} homologadas (${analises.kpis.taxaSucesso}%)`}
+            </div>
           </div>
         </div>
 
-        {/* Estados Atendidos */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
+        {/* Card 2: Valores em Disputa */}
+        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex items-center gap-3.5 transition-colors">
+          <div className="p-3 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 shrink-0">
+            <Coins className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+              Valores em Disputa
+            </div>
+            <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums truncate">
+              {formatarMoeda(valorTotalDisputa)}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {itensEscopo.length} itens cotados no total
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Valores Vencidos (Ganhos) */}
+        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="p-3 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider truncate">
+                Valores Vencidos (Ganhos)
+              </div>
+              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums truncate">
+                {formatarMoeda(valorTotalVencidos)}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {itensVencidosEscopo.length} de {itensEscopo.length} itens ganhos
+              </div>
+            </div>
+          </div>
+          {valorTotalDisputa > 0 && (
+            <span className="shrink-0 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono px-2 py-0.5 rounded tabular-nums">
+              {((valorTotalVencidos / valorTotalDisputa) * 100).toFixed(0)}%
+            </span>
+          )}
+        </div>
+
+        {/* Card 4: Estados Atendidos */}
+        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex items-center gap-3.5 transition-colors">
+          <div className="p-3 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800/60 shrink-0">
+            <MapPin className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
               Estados Atendidos
-            </span>
-            <MapPin className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-            {analises.kpis.totalEstadosAtendidos} <span className="text-xs text-slate-400 font-normal">/ 27 UFs</span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            {analises.estadosMaisAtendidos[0]
-              ? `Líder: ${analises.estadosMaisAtendidos[0].nome}`
-              : 'Nenhum estado'}
-          </div>
-        </div>
-
-        {/* Faturamento Proposto */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Valor Proposto
-            </span>
-            <DollarSign className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-lg sm:text-xl font-extrabold text-blue-600 dark:text-blue-400 font-mono tabular-nums truncate">
-            {formatarMoeda(analises.kpis.faturamentoGlobal)}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-            Soma de todas as propostas
+            </div>
+            <div className="text-2xl font-black font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+              {analises.kpis.totalEstadosAtendidos}{' '}
+              <span className="text-xs text-slate-400 font-normal">/ 27 UFs</span>
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {analises.estadosMaisAtendidos[0]
+                ? `Líder: ${analises.estadosMaisAtendidos[0].nome}`
+                : 'Nenhum estado'}
+            </div>
           </div>
         </div>
+      </div>
 
-        {/* Lucro Líquido Apurado */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Lucro Líquido
-            </span>
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums truncate">
-            {formatarMoeda(analises.kpis.lucroLiquidoGlobal)}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Livre de custos e impostos
-          </div>
-        </div>
+      {/* ==================================================================== */}
+      {/* QUADRO TÉCNICO: ANÁLISE DE LUCRO LÍQUIDO & IMPOSTOS                 */}
+      {/* ==================================================================== */}
+      <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-5 transition-colors">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 shrink-0">
+                <Percent className="w-4 h-4" />
+              </div>
+              <h3 className="text-xs sm:text-sm font-bold tracking-wider text-slate-900 dark:text-white uppercase">
+                Quadro Técnico: Lucro Líquido & Impostos
+              </h3>
+            </div>
 
-        {/* Margem Média de Lucro */}
-        <div className="col-span-2 lg:col-span-1 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Margem Líquida
-            </span>
-            <Percent className="w-4 h-4 text-purple-500" />
+            <div className="shrink-0">
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-mono font-medium tabular-nums">
+                {metricasTecnicasLucro.quantidadeItensAnalisados} itens com custo
+              </span>
+            </div>
           </div>
-          <div className="text-xl sm:text-2xl font-extrabold text-purple-600 dark:text-purple-400 font-mono tabular-nums">
-            {analises.kpis.margemMediaGlobal}%
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Rentabilidade líquida média
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* 1. Lucro Líquido Total */}
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
+              <div className="p-2 rounded-md bg-emerald-600 text-white shrink-0 mt-0.5">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Lucro Líquido Total
+                  </span>
+                  <span className="text-[9px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                    Líquido
+                  </span>
+                </div>
+                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {formatarMoeda(metricasTecnicasLucro.totalLucroLiquido)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                  Margem Média: +{metricasTecnicasLucro.margemLiquidaMedia.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Total de Impostos Deduzidos */}
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
+              <div className="p-2 rounded-md bg-amber-600 text-white shrink-0 mt-0.5">
+                <Receipt className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Impostos Totais
+                  </span>
+                  <span className="text-[9px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                    Tributos
+                  </span>
+                </div>
+                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
+                  {formatarMoeda(metricasTecnicasLucro.totalImpostos)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                  Alíquota Efetiva: {metricasTecnicasLucro.aliquotaMediaPonderada.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Custo com Fornecedores */}
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
+              <div className="p-2 rounded-md bg-blue-600 text-white shrink-0 mt-0.5">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Custo Fornecedores
+                  </span>
+                  <span className="text-[9px] font-semibold text-blue-700 dark:text-blue-300 shrink-0">
+                    Compras
+                  </span>
+                </div>
+                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-blue-600 dark:text-blue-400 tabular-nums">
+                  {formatarMoeda(metricasTecnicasLucro.totalCustoFornecedores)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                  Retorno s/ Custo (ROI): +{metricasTecnicasLucro.retornoSobreCusto.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Faturamento Ganho Analisado */}
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
+              <div className="p-2 rounded-md bg-indigo-600 text-white shrink-0 mt-0.5">
+                <CheckSquare className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Faturamento Ganho
+                  </span>
+                  <span className="text-[9px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                    Arrematados
+                  </span>
+                </div>
+                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-indigo-600 dark:text-indigo-400 tabular-nums">
+                  {formatarMoeda(metricasTecnicasLucro.totalFaturamentoGanho)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                  Outros Custos / Frete: {formatarMoeda(metricasTecnicasLucro.totalOutrosCustos)}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

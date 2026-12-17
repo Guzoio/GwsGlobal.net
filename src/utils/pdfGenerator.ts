@@ -15,11 +15,17 @@ import { renderizarImagemProporcional } from './pdfImageHelper';
  * 3. Tabela Comercial de Preços com cálculo do Total e Valor por Extenso
  * 4. Catálogo Ilustrado em 2 colunas com fotos reais dos produtos
  */
+const cederFramePdf = () => new Promise<void>(resolve => setTimeout(resolve, 18));
+
 export async function gerarArquivoPdf(
   licitacao: Licitacao,
   itens: ItemLicitacao[],
-  timbrado: PapelTimbradoConfig
+  timbrado: PapelTimbradoConfig,
+  onProgress?: (progresso: number) => void
 ): Promise<Blob> {
+  onProgress?.(6);
+  await cederFramePdf();
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -236,6 +242,9 @@ export async function gerarArquivoPdf(
   // @ts-expect-error lastAutoTable is injected by jspdf-autotable
   const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 4 : currentY + 30;
   currentY = finalY;
+
+  onProgress?.(20);
+  await cederFramePdf();
 
   // Se estiver próximo da margem inferior, quebra página
   if (currentY + 45 > bottomMargin) {
@@ -469,6 +478,11 @@ export async function gerarArquivoPdf(
     );
     currentY += 7;
 
+    onProgress?.(26);
+    await cederFramePdf();
+
+    const passoYieldItens = Math.max(1, Math.ceil(itens.length / 14));
+
     // Renderizar cada item do catálogo técnico com imagem centralizada no topo e especificações embaixo (Fonte 12)
     for (let idx = 0; idx < itens.length; idx++) {
       const item = itens[idx];
@@ -682,13 +696,23 @@ export async function gerarArquivoPdf(
           currentY += continuationCardHeight + 5;
         }
       }
+
+      const progressoItem = 26 + Math.round(((idx + 1) / itens.length) * 54);
+      onProgress?.(progressoItem);
+      if ((idx + 1) % passoYieldItens === 0 || idx === itens.length - 1) {
+        await cederFramePdf();
+      }
     }
+  } else {
+    onProgress?.(80);
+    await cederFramePdf();
   }
 
   // =========================================================================
   // CARIMBO DINÂMICO DE CABEÇALHO E RODAPÉ EM TODAS AS PÁGINAS
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
+  const passoYieldPaginas = Math.max(1, Math.ceil(totalPages / 4));
 
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
     doc.setPage(pageNum);
@@ -752,7 +776,16 @@ export async function gerarArquivoPdf(
       pageHeight - 7,
       { align: 'right' }
     );
+
+    const progressoPagina = 80 + Math.round((pageNum / totalPages) * 14);
+    onProgress?.(progressoPagina);
+    if (pageNum % passoYieldPaginas === 0 || pageNum === totalPages) {
+      await cederFramePdf();
+    }
   }
+
+  onProgress?.(96);
+  await cederFramePdf();
 
   return doc.output('blob');
 }

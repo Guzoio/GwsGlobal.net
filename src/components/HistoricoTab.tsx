@@ -16,7 +16,6 @@ import {
   ArrowRightLeft,
   Image as ImageIcon,
   Target,
-  CheckSquare,
   Layers,
   Calendar,
   Clock,
@@ -28,14 +27,10 @@ import {
   FileCheck,
   ScrollText,
   Calculator,
-  TrendingUp,
-  Percent,
-  Receipt,
   DollarSign,
-  Landmark,
-  Coins,
-  ChevronRight,
   MoreVertical,
+  ShoppingBag,
+  RotateCcw,
 } from 'lucide-react';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig, PlataformaLicitacao, CapagEnte, CapagLoteMatch } from '../types';
 import { formatarMoeda, compararLicitacoesPorDataCadastroDesc } from '../utils/numberToWordsPtBr';
@@ -52,6 +47,7 @@ interface FiltrosHistoricoSessao {
   filtroData?: string;
   filtroAcompanhamento?: 'todos' | 'acompanhar' | 'homologadas';
   filtroPlataforma?: 'todas' | 'BLL' | 'BNC';
+  filtroCompraDireta?: 'todos' | 'licitacoes' | 'compra_direta';
 }
 
 function lerFiltrosSessaoLocal(): FiltrosHistoricoSessao {
@@ -85,6 +81,22 @@ function dataParaInput(dataBr: string): string {
   }
   return '';
 }
+
+const LiquidButtonFill: React.FC<{
+  ativo: boolean;
+  fillClass: string;
+}> = ({ ativo, fillClass }) => (
+  <span
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+  >
+    <span
+      className={`absolute inset-0 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${fillClass} ${
+        ativo ? 'translate-y-0 rounded-none' : 'translate-y-full rounded-t-2xl'
+      }`}
+    />
+  </span>
+);
 
 interface HistoricoTabProps {
   licitacoes: Licitacao[];
@@ -155,6 +167,9 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
   const [filtroPlataforma, setFiltroPlataforma] = useState<'todas' | 'BLL' | 'BNC'>(
     () => filtrosIniciais.filtroPlataforma || 'todas'
   );
+  const [filtroCompraDireta, setFiltroCompraDireta] = useState<'todos' | 'licitacoes' | 'compra_direta'>(
+    () => filtrosIniciais.filtroCompraDireta || 'todos'
+  );
   const [licitacaoParaExcluir, setLicitacaoParaExcluir] = useState<Licitacao | null>(null);
 
   // Salva filtros exclusivamente na sessão local deste navegador (não afeta outros usuários/computadores)
@@ -168,10 +183,11 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
           filtroData,
           filtroAcompanhamento,
           filtroPlataforma,
+          filtroCompraDireta,
         })
       );
     } catch {}
-  }, [busca, filtroResponsavel, filtroData, filtroAcompanhamento, filtroPlataforma]);
+  }, [busca, filtroResponsavel, filtroData, filtroAcompanhamento, filtroPlataforma, filtroCompraDireta]);
 
   // Modal de Confirmação para Mudança de Plataforma (BLL <-> BNC)
   const [confirmarMudancaPlataforma, setConfirmarMudancaPlataforma] = useState<{
@@ -260,9 +276,32 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
         matchPlataforma = plat === filtroPlataforma;
       }
 
-      return matchTexto && matchResponsavel && matchData && matchAcompanhamento && matchPlataforma;
+      const ehCompraDireta = (lic.modalidade || '').trim().toLowerCase() === 'compra direta';
+      let matchCompraDireta = true;
+      if (filtroCompraDireta === 'compra_direta') {
+        matchCompraDireta = ehCompraDireta;
+      } else if (filtroCompraDireta === 'licitacoes') {
+        matchCompraDireta = !ehCompraDireta;
+      }
+
+      return (
+        matchTexto &&
+        matchResponsavel &&
+        matchData &&
+        matchAcompanhamento &&
+        matchPlataforma &&
+        matchCompraDireta
+      );
     }).sort(compararLicitacoesPorDataCadastroDesc);
-  }, [licitacoes, busca, filtroResponsavel, filtroData, filtroAcompanhamento, filtroPlataforma]);
+  }, [
+    licitacoes,
+    busca,
+    filtroResponsavel,
+    filtroData,
+    filtroAcompanhamento,
+    filtroPlataforma,
+    filtroCompraDireta,
+  ]);
 
   // Contagem de licitações por acompanhamento e concluídas
   const contagemAcompanhar = useMemo(() => {
@@ -281,6 +320,32 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
     return licitacoes.filter(l => (l.plataforma || 'BLL').toUpperCase() === 'BNC').length;
   }, [licitacoes]);
 
+  const contagemCompraDireta = useMemo(() => {
+    return licitacoes.filter(l => (l.modalidade || '').trim().toLowerCase() === 'compra direta').length;
+  }, [licitacoes]);
+
+  const contagemLicitacoesNormais = useMemo(() => {
+    return Math.max(0, licitacoes.length - contagemCompraDireta);
+  }, [licitacoes.length, contagemCompraDireta]);
+
+  const temFiltroAtivo = Boolean(
+    busca ||
+      filtroResponsavel !== 'Todos' ||
+      filtroData ||
+      filtroAcompanhamento !== 'todos' ||
+      filtroPlataforma !== 'todas' ||
+      filtroCompraDireta !== 'todos'
+  );
+
+  const limparTodosFiltros = () => {
+    setBusca('');
+    setFiltroResponsavel('Todos');
+    setFiltroData('');
+    setFiltroAcompanhamento('todos');
+    setFiltroPlataforma('todas');
+    setFiltroCompraDireta('todos');
+  };
+
   // Contagem de licitações por responsável
   const contagemPorResponsavel = useMemo(() => {
     const mapa: Record<string, number> = {};
@@ -295,494 +360,297 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
     return mapa;
   }, [licitacoes, listaCompletaResponsaveis]);
 
-  // Licitações e Itens dinâmicos que respeitam todos os filtros
-  const licitacoesDoFiltro = useMemo(() => {
-    return licitacoesFiltradas;
-  }, [licitacoesFiltradas]);
-
-  const itensDoFiltro = useMemo(() => {
-    const idsLic = new Set(licitacoesDoFiltro.map(l => l.id));
-    return itens.filter(i => idsLic.has(i.licitacao_id));
-  }, [itens, licitacoesDoFiltro]);
-
-  const itensVencidosDoFiltro = useMemo(() => {
-    return itensDoFiltro.filter(i => i.selecionado !== false);
-  }, [itensDoFiltro]);
-
-  const totalLicitacoesFiltradas = licitacoesDoFiltro.length;
-
-  const valorTotalDisputa = useMemo(() => {
-    return itensDoFiltro.reduce(
-      (acc, it) => acc + (it.valor_total || (it.quantidade * it.valor_unitario) || 0),
-      0
-    );
-  }, [itensDoFiltro]);
-
-  const valorTotalVencidos = useMemo(() => {
-    return itensVencidosDoFiltro.reduce(
-      (acc, it) => acc + (it.valor_total || (it.quantidade * it.valor_unitario) || 0),
-      0
-    );
-  }, [itensVencidosDoFiltro]);
-
-  // Quadro Técnico: Consolidação de Lucro Líquido Real, Impostos e Custo com Fornecedores
-  const metricasTecnicasLucro = useMemo(() => {
-    const itensComLucro = itensDoFiltro.filter(
-      i => i.custo_fornecedor !== undefined && i.custo_fornecedor > 0
-    );
-
-    let totalFaturamentoGanho = 0;
-    let totalCustoFornecedores = 0;
-    let totalImpostos = 0;
-    let totalOutrosCustos = 0;
-    let totalLucroLiquido = 0;
-
-    itensComLucro.forEach(it => {
-      const qtd = Math.max(1, it.quantidade || 1);
-      const valorGanhoUnit =
-        it.valor_ganho !== undefined && it.valor_ganho > 0
-          ? it.valor_ganho
-          : it.lance_minimo !== undefined && it.lance_minimo > 0
-          ? it.lance_minimo
-          : it.valor_unitario;
-
-      const faturamentoItem = valorGanhoUnit * qtd;
-      const custoFornecItem = (it.custo_fornecedor || 0) * qtd;
-      const aliquota = it.aliquota_imposto !== undefined ? it.aliquota_imposto : 10;
-      const impostoItem = faturamentoItem * (aliquota / 100);
-      const outrosItem = it.outros_custos || 0;
-      const lucroItem = faturamentoItem - custoFornecItem - impostoItem - outrosItem;
-
-      totalFaturamentoGanho += faturamentoItem;
-      totalCustoFornecedores += custoFornecItem;
-      totalImpostos += impostoItem;
-      totalOutrosCustos += outrosItem;
-      totalLucroLiquido += lucroItem;
-    });
-
-    const margemLiquidaMedia =
-      totalFaturamentoGanho > 0 ? (totalLucroLiquido / totalFaturamentoGanho) * 100 : 0;
-    const retornoSobreCusto =
-      totalCustoFornecedores > 0 ? (totalLucroLiquido / totalCustoFornecedores) * 100 : 0;
-    const aliquotaMediaPonderada =
-      totalFaturamentoGanho > 0 ? (totalImpostos / totalFaturamentoGanho) * 100 : 10;
-
-    return {
-      quantidadeItensAnalisados: itensComLucro.length,
-      totalFaturamentoGanho,
-      totalCustoFornecedores,
-      totalImpostos,
-      totalOutrosCustos,
-      totalLucroLiquido,
-      margemLiquidaMedia,
-      retornoSobreCusto,
-      aliquotaMediaPonderada,
-      ehLucroPositivo: totalLucroLiquido >= 0,
-    };
-  }, [itensDoFiltro]);
+  const totalLicitacoesFiltradas = licitacoesFiltradas.length;
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Cards de Métricas: Total de Licitações, Valores em Disputa e Valores Vencidos */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        {/* Card 1: Total de Licitações */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 transition-colors flex items-center justify-between gap-3 relative overflow-visible">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative shrink-0">
-              <div className="p-3 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60">
-                <Landmark className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-                Total de Licitações
-              </div>
-              <div className="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                {totalLicitacoesFiltradas}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {filtroData
-                  ? `Cadastradas em ${normalizarData(filtroData)}`
-                  : filtroResponsavel === 'Todos'
-                  ? `${licitacoes.length} no total da empresa`
-                  : `Processos de ${filtroResponsavel}`}
-              </div>
-            </div>
-          </div>
-          <ChevronRight className="w-5 h-5 text-slate-300 dark:text-slate-600 shrink-0" />
-        </div>
-
-        {/* Card 2: Valores em Disputa */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-5 transition-colors flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="p-3 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 shrink-0">
-              <Coins className="w-6 h-6" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-                Valores em Disputa
-              </div>
-              <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                {formatarMoeda(valorTotalDisputa)}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {itensDoFiltro.length} itens cotados no total
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <ChevronRight className="w-5 h-5 text-slate-300 dark:text-slate-600" />
-          </div>
-        </div>
-
-        {/* Card 3: Valores Vencidos (Ganhos) */}
-        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-5 transition-colors flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="p-3 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 shrink-0">
-              <TrendingUp className="w-6 h-6" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider truncate">
-                Valores Vencidos (Ganhos)
-              </div>
-              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
-                {formatarMoeda(valorTotalVencidos)}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {itensVencidosDoFiltro.length} de {itensDoFiltro.length} itens ganhos
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {valorTotalDisputa > 0 && (
-              <span className="hidden sm:inline-block bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono px-2 py-0.5 rounded">
-                {((valorTotalVencidos / valorTotalDisputa) * 100).toFixed(0)}%
-              </span>
-            )}
-            <ChevronRight className="w-5 h-5 text-slate-300 dark:text-slate-600" />
-          </div>
-        </div>
-      </div>
-
-      {/* ==================================================================== */}
-      {/* QUADRO TÉCNICO: ANÁLISE DE LUCRO LÍQUIDO & IMPOSTOS                 */}
-      {/* ==================================================================== */}
-      <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-5 transition-colors">
-        <div className="space-y-4">
-          {/* Cabeçalho do Quadro Técnico limpo e direto */}
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 shrink-0">
-                <Percent className="w-4 h-4" />
-              </div>
-              <h3 className="text-xs sm:text-sm font-bold tracking-wider text-slate-900 dark:text-white uppercase">
-                Quadro Técnico: Lucro Líquido & Impostos
-              </h3>
-            </div>
-
-            <div className="shrink-0">
-              <span className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-mono font-medium">
-                {metricasTecnicasLucro.quantidadeItensAnalisados} itens com custo
-              </span>
-            </div>
-          </div>
-
-          {/* Cards de Métricas Técnicas */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {/* 1. Lucro Líquido Total */}
-            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
-              <div className="p-2 rounded-md bg-emerald-600 text-white shrink-0 mt-0.5">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1 mb-0.5">
-                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Lucro Líquido Total
-                  </span>
-                  <span className="text-[9px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                    Líquido
-                  </span>
-                </div>
-                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {formatarMoeda(metricasTecnicasLucro.totalLucroLiquido)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Margem Média: +{metricasTecnicasLucro.margemLiquidaMedia.toFixed(1)}%
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Total de Impostos Deduzidos */}
-            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
-              <div className="p-2 rounded-md bg-amber-600 text-white shrink-0 mt-0.5">
-                <Receipt className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1 mb-0.5">
-                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Impostos Totais
-                  </span>
-                  <span className="text-[9px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-                    Tributos
-                  </span>
-                </div>
-                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
-                  {formatarMoeda(metricasTecnicasLucro.totalImpostos)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Alíquota Efetiva: {metricasTecnicasLucro.aliquotaMediaPonderada.toFixed(1)}%
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Custo com Fornecedores */}
-            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
-              <div className="p-2 rounded-md bg-blue-600 text-white shrink-0 mt-0.5">
-                <Building2 className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1 mb-0.5">
-                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Custo Fornecedores
-                  </span>
-                  <span className="text-[9px] font-semibold text-blue-700 dark:text-blue-300 shrink-0">
-                    Compras
-                  </span>
-                </div>
-                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-blue-600 dark:text-blue-400 tabular-nums">
-                  {formatarMoeda(metricasTecnicasLucro.totalCustoFornecedores)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Retorno s/ Custo (ROI): +{metricasTecnicasLucro.retornoSobreCusto.toFixed(1)}%
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Faturamento Ganho Analisado */}
-            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex items-start gap-3 transition-colors">
-              <div className="p-2 rounded-md bg-indigo-600 text-white shrink-0 mt-0.5">
-                <CheckSquare className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1 mb-0.5">
-                  <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Faturamento Ganho
-                  </span>
-                  <span className="text-[9px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
-                    Arrematados
-                  </span>
-                </div>
-                <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-indigo-600 dark:text-indigo-400 tabular-nums">
-                  {formatarMoeda(metricasTecnicasLucro.totalFaturamentoGanho)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Outros Custos / Frete: {formatarMoeda(metricasTecnicasLucro.totalOutrosCustos)}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Barra de Filtros e Busca (Organizada e Limpa SaaS) */}
-      <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-col xl:flex-row gap-3.5 items-stretch xl:items-center justify-between">
-        <div className="flex flex-col sm:flex-row flex-wrap items-center gap-3 flex-1">
+      <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3.5 transition-colors">
+        {/* Linha 1: Busca + Data + Quem Fez + Nova Licitação */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           {/* Caixa de Busca por Órgão ou Processo */}
-          <div className="relative w-full sm:w-64 md:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Buscar por Órgão ou Processo..."
+              placeholder="Buscar por órgão, processo ou modalidade..."
               value={busca}
               onChange={e => setBusca(e.target.value)}
-              className="w-full pl-9.5 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 transition-colors"
+              className="w-full h-10 pl-10 pr-9 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 transition-colors"
             />
             {busca && (
               <button
                 type="button"
                 onClick={() => setBusca('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
                 title="Limpar busca"
+                aria-label="Limpar busca"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* Filtro por Data de Cadastro */}
-          <div className="relative w-full sm:w-auto flex items-center gap-1.5">
-            <div className="relative w-full sm:w-44">
-              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="date"
-                value={filtroData}
-                onChange={e => setFiltroData(e.target.value)}
-                className="w-full pl-9 pr-2.5 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 cursor-pointer"
-                title="Filtrar por data de cadastro da licitação"
-              />
-            </div>
-            {filtroData && (
-              <button
-                type="button"
-                onClick={() => setFiltroData('')}
-                className="p-2 text-slate-500 hover:text-red-600 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 border border-slate-200 dark:border-slate-700 rounded-md transition-colors cursor-pointer shrink-0"
-                title="Limpar filtro de data (mostrar todas as datas)"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Seletor de Quem Fez */}
-          {(() => {
-            const filtroEhPessoa =
-              filtroResponsavel !== 'Todos' && filtroResponsavel !== '__GERENCIAR__';
-            const estiloFiltroResp = filtroEhPessoa
-              ? obterEstiloCorResponsavel(filtroResponsavel, coresResponsaveis)
-              : null;
-
-            return (
-              <div className="relative w-full sm:w-52">
-                <User
-                  className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
-                    estiloFiltroResp ? '' : 'text-blue-600 dark:text-blue-400'
-                  }`}
-                  style={estiloFiltroResp ? { color: estiloFiltroResp.swatchHex } : undefined}
-                />
-                <select
-                  value={filtroResponsavel}
-                  onChange={e => {
-                    const val = e.target.value;
-                    if (val === '__GERENCIAR__') {
-                      onAbrirGerenciarResponsaveis?.();
-                    } else {
-                      setFiltroResponsavel(val);
-                    }
-                  }}
-                  style={estiloFiltroResp ? estiloFiltroResp.badgeStyle : undefined}
-                  className={`w-full pl-9 pr-8 py-2 text-xs font-semibold border rounded-md focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 cursor-pointer appearance-none transition-colors ${
-                    estiloFiltroResp
-                      ? 'manter-input gws-resp-badge'
-                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
-                  }`}
-                  title="Filtrar por quem fez a licitação"
-                >
-                  <option value="Todos">👤 Quem fez: Todos</option>
-                  {listaCompletaResponsaveis.map(resp => (
-                    <option
-                      key={resp}
-                      value={resp}
-                      style={obterEstiloCorResponsavel(resp, coresResponsaveis).badgeStyle}
-                      className="gws-resp-option"
-                    >
-                      👤 {resp} ({contagemPorResponsavel[resp] || 0})
-                    </option>
-                  ))}
-                  <option value="__GERENCIAR__">⚙️ Gerenciar / Cores e nomes...</option>
-                </select>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${
-                    estiloFiltroResp ? 'opacity-80' : 'text-slate-400'
-                  }`}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            {/* Filtro por Data de Cadastro */}
+            <div className="flex items-center gap-1.5">
+              <div className="relative w-full sm:w-44">
+                <Calendar className="w-4 h-4 text-[#0F2C59] dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="date"
+                  value={filtroData}
+                  onChange={e => setFiltroData(e.target.value)}
+                  className="w-full h-10 pl-9 pr-2.5 text-xs font-semibold tabular-nums bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 cursor-pointer transition-colors"
+                  title="Filtrar por data de cadastro da licitação"
                 />
               </div>
-            );
-          })()}
+              {filtroData && (
+                <button
+                  type="button"
+                  onClick={() => setFiltroData('')}
+                  className="h-10 w-10 flex items-center justify-center text-slate-500 hover:text-rose-600 bg-slate-50 dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                  title="Limpar filtro de data"
+                  aria-label="Limpar filtro de data"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-          {/* Filtro Rápido por Status: Todas / Acompanhar / Homologadas */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-md border border-slate-200 dark:border-slate-800 text-xs w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setFiltroAcompanhamento('todos')}
-              className={`flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                filtroAcompanhamento === 'todos'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-              title="Mostrar todas as licitações"
-            >
-              Todas ({licitacoes.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltroAcompanhamento('acompanhar')}
-              className={`flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                filtroAcompanhamento === 'acompanhar'
-                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-amber-800 dark:hover:text-amber-300'
-              }`}
-              title="Filtrar licitações marcadas para acompanhamento"
-            >
-              <Eye className="w-3.5 h-3.5 text-amber-600" />
-              <span>Acompanhar ({contagemAcompanhar})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltroAcompanhamento('homologadas')}
-              className={`flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                filtroAcompanhamento === 'homologadas'
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
-              }`}
-              title="Filtrar licitações concluídas ou homologadas"
-            >
-              <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />
-              <span>Homologadas ({contagemHomologadas})</span>
-            </button>
-          </div>
+            {/* Seletor de Quem Fez */}
+            {(() => {
+              const filtroEhPessoa =
+                filtroResponsavel !== 'Todos' && filtroResponsavel !== '__GERENCIAR__';
+              const estiloFiltroResp = filtroEhPessoa
+                ? obterEstiloCorResponsavel(filtroResponsavel, coresResponsaveis)
+                : null;
 
-          {/* Filtro Rápido por Plataforma: Todas / BLL (Verde) / BNC (Azul) */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-md border border-slate-200 dark:border-slate-800 text-xs w-full sm:w-auto">
+              return (
+                <div className="relative w-full sm:w-52">
+                  <User
+                    className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      estiloFiltroResp ? '' : 'text-[#0F2C59] dark:text-blue-400'
+                    }`}
+                    style={estiloFiltroResp ? { color: estiloFiltroResp.swatchHex } : undefined}
+                  />
+                  <select
+                    value={filtroResponsavel}
+                    onChange={e => {
+                      const val = e.target.value;
+                      if (val === '__GERENCIAR__') {
+                        onAbrirGerenciarResponsaveis?.();
+                      } else {
+                        setFiltroResponsavel(val);
+                      }
+                    }}
+                    style={estiloFiltroResp ? estiloFiltroResp.badgeStyle : undefined}
+                    className={`w-full h-10 pl-9 pr-8 text-xs font-semibold border rounded-lg focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500 cursor-pointer appearance-none transition-colors ${
+                      estiloFiltroResp
+                        ? 'manter-input gws-resp-badge'
+                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                    }`}
+                    title="Filtrar por quem fez a licitação"
+                  >
+                    <option value="Todos">Quem fez: Todos</option>
+                    {listaCompletaResponsaveis.map(resp => (
+                      <option
+                        key={resp}
+                        value={resp}
+                        style={obterEstiloCorResponsavel(resp, coresResponsaveis).badgeStyle}
+                        className="gws-resp-option"
+                      >
+                        {resp} ({contagemPorResponsavel[resp] || 0})
+                      </option>
+                    ))}
+                    <option value="__GERENCIAR__">Gerenciar cores e nomes...</option>
+                  </select>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      estiloFiltroResp ? 'opacity-80' : 'text-slate-400'
+                    }`}
+                  />
+                </div>
+              );
+            })()}
+
+            {/* Botão Nova Licitação */}
             <button
               type="button"
-              onClick={() => setFiltroPlataforma('todas')}
-              className={`flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                filtroPlataforma === 'todas'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-              title="Mostrar todas as plataformas"
+              onClick={onNovaLicitacao}
+              className="h-10 px-4 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
             >
-              Todas Plat.
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltroPlataforma('BLL')}
-              className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                filtroPlataforma === 'BLL'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
-              }`}
-              title="Filtrar licitações BLL"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>BLL ({contagemBLL})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltroPlataforma('BNC')}
-              className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                filtroPlataforma === 'BNC'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-blue-800 dark:hover:text-blue-300'
-              }`}
-              title="Filtrar licitações BNC"
-            >
-              <span className="w-2 h-2 rounded-full bg-blue-500" />
-              <span>BNC ({contagemBNC})</span>
+              <PlusCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Nova Licitação</span>
             </button>
           </div>
         </div>
 
-        {/* Botão de Atalho Rápido para Criar Nova Licitação */}
-        <div className="flex items-center shrink-0">
-          <button
-            onClick={onNovaLicitacao}
-            className="w-full sm:w-auto px-4 py-2 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-            Nova Licitação
-          </button>
+        {/* Linha 2: Grupos Separados de Filtros (Situação · Plataforma · Compra Direta) */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 flex-1 min-w-0">
+            {/* Grupo 1: Situação (Todas / Acompanhar / Homologadas) */}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                Situação
+              </span>
+              <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setFiltroAcompanhamento('todos')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filtroAcompanhamento === 'todos'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Mostrar todas as situações"
+                >
+                  Todas ({licitacoes.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroAcompanhamento('acompanhar')}
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
+                    filtroAcompanhamento === 'acompanhar'
+                      ? 'text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-amber-800 dark:hover:text-amber-300'
+                  }`}
+                  title="Filtrar licitações marcadas para acompanhamento"
+                >
+                  <LiquidButtonFill
+                    ativo={filtroAcompanhamento === 'acompanhar'}
+                    fillClass="bg-amber-100 dark:bg-amber-600/35"
+                  />
+                  <Eye className="relative z-10 w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="relative z-10">Acompanhar ({contagemAcompanhar})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroAcompanhamento('homologadas')}
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
+                    filtroAcompanhamento === 'homologadas'
+                      ? 'text-emerald-900 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
+                  }`}
+                  title="Filtrar licitações concluídas ou homologadas"
+                >
+                  <LiquidButtonFill
+                    ativo={filtroAcompanhamento === 'homologadas'}
+                    fillClass="bg-emerald-100 dark:bg-emerald-600/35"
+                  />
+                  <Check className="relative z-10 w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 stroke-[2.5] shrink-0" />
+                  <span className="relative z-10">Homologadas ({contagemHomologadas})</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Grupo 2: Plataforma (Todas / BLL / BNC) */}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                Plataforma
+              </span>
+              <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setFiltroPlataforma('todas')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    filtroPlataforma === 'todas'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Mostrar todas as plataformas"
+                >
+                  Todas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroPlataforma('BLL')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filtroPlataforma === 'BLL'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
+                  }`}
+                  title="Filtrar licitações BLL"
+                >
+                  BLL ({contagemBLL})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroPlataforma('BNC')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filtroPlataforma === 'BNC'
+                      ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-blue-800 dark:hover:text-blue-300'
+                  }`}
+                  title="Filtrar licitações BNC"
+                >
+                  BNC ({contagemBNC})
+                </button>
+              </div>
+            </div>
+
+            {/* Grupo 3: Separação de Compra Direta */}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                Modalidade
+              </span>
+              <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setFiltroCompraDireta('todos')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    filtroCompraDireta === 'todos'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Mostrar licitações e compras diretas juntas"
+                >
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroCompraDireta('licitacoes')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filtroCompraDireta === 'licitacoes'
+                      ? 'bg-white dark:bg-slate-800 text-[#0F2C59] dark:text-blue-300 border border-slate-300 dark:border-blue-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Mostrar apenas licitações (sem Compra Direta)"
+                >
+                  Licitações ({contagemLicitacoesNormais})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroCompraDireta('compra_direta')}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                    filtroCompraDireta === 'compra_direta'
+                      ? 'bg-sky-50 dark:bg-sky-950/70 text-sky-900 dark:text-sky-300 border border-sky-300 dark:border-sky-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-sky-800 dark:hover:text-sky-300'
+                  }`}
+                  title="Mostrar somente Compra Direta"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Compra Direta ({contagemCompraDireta})</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Resumo + Botão discreto para limpar filtros quando houver filtro ativo */}
+          {temFiltroAtivo && (
+            <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                {totalLicitacoesFiltradas} de {licitacoes.length}
+              </span>
+              <button
+                type="button"
+                onClick={limparTodosFiltros}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                title="Limpar todos os filtros ativos"
+              >
+                <RotateCcw className="w-3 h-3 shrink-0" />
+                <span>Limpar filtros</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -793,17 +661,22 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
             <Building2 className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
             <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Nenhuma licitação encontrada</h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-              {busca || filtroResponsavel !== 'Todos' || filtroData || filtroPlataforma !== 'todas' ? (
+              {temFiltroAtivo ? (
                 <>
-                  Nenhuma licitação corresponde aos filtros aplicados{' '}
+                  Nenhum registro corresponde aos filtros aplicados{' '}
                   {filtroData && (
-                    <span className="font-semibold text-slate-700">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
                       (Data: {normalizarData(filtroData)})
                     </span>
                   )}
                   {filtroPlataforma !== 'todas' && (
-                    <span className="font-semibold text-slate-700">
-                      (Plataforma: {filtroPlataforma})
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {' '}(Plataforma: {filtroPlataforma})
+                    </span>
+                  )}
+                  {filtroCompraDireta === 'compra_direta' && (
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {' '}(Compra Direta)
                     </span>
                   )}
                   .
@@ -813,16 +686,11 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
               )}
             </p>
             <div className="mt-4 flex items-center justify-center gap-2 flex-wrap">
-              {(busca || filtroResponsavel !== 'Todos' || filtroData || filtroPlataforma !== 'todas') && (
+              {temFiltroAtivo && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setBusca('');
-                    setFiltroResponsavel('Todos');
-                    setFiltroData('');
-                    setFiltroPlataforma('todas');
-                  }}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  onClick={limparTodosFiltros}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                 >
                   Limpar Todos os Filtros
                 </button>
@@ -1001,14 +869,14 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="flex flex-col items-center justify-center gap-1">
                           <div className="flex items-center justify-center gap-1.5">
-                            {/* Botão Acompanhar (Olho) */}
+                            {/* Botão Acompanhar (Olho - Preenchimento Líquido Âmbar) */}
                             <button
                               type="button"
                               onClick={() => onToggleAcompanhamento?.(lic.id)}
-                              className={`p-1.5 rounded-md border transition-colors cursor-pointer flex items-center justify-center ${
+                              className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.acompanhamento
-                                  ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-200'
-                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200'
+                                  ? 'bg-slate-50 dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-200'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-600 hover:border-amber-200'
                               }`}
                               title={
                                 lic.acompanhamento
@@ -1016,19 +884,23 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                                   : 'Marcar para acompanhamento'
                               }
                             >
-                              <Eye className="w-4 h-4" />
+                              <LiquidButtonFill
+                                ativo={!!lic.acompanhamento}
+                                fillClass="bg-amber-200/90 dark:bg-amber-600/45"
+                              />
+                              <Eye className="relative z-10 w-4 h-4" />
                             </button>
 
-                            {/* Botão Agendar Alerta de Retorno do Pregoeiro */}
+                            {/* Botão Agendar Alerta de Retorno do Pregoeiro (Preenchimento Líquido Âmbar) */}
                             <button
                               type="button"
                               onClick={() => handleAbrirModalAviso(lic)}
-                              className={`p-1.5 rounded-md border transition-colors cursor-pointer flex items-center justify-center ${
+                              className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.avisoData && !lic.avisoConcluido
-                                  ? 'bg-amber-600 border-amber-700 text-white'
+                                  ? 'bg-slate-50 dark:bg-slate-900 border-amber-700 text-white'
                                   : lic.acompanhamento
-                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-100'
-                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-600 hover:bg-amber-50'
+                                  ? 'bg-slate-50 dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-300'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-600 hover:border-amber-200'
                               }`}
                               title={
                                 lic.avisoData && !lic.avisoConcluido
@@ -1036,17 +908,25 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                                   : 'Agendar aviso de retorno do pregoeiro (data e horário no Sininho)'
                               }
                             >
-                              <Clock className="w-4 h-4" />
+                              <LiquidButtonFill
+                                ativo={Boolean((lic.avisoData && !lic.avisoConcluido) || lic.acompanhamento)}
+                                fillClass={
+                                  lic.avisoData && !lic.avisoConcluido
+                                    ? 'bg-amber-600'
+                                    : 'bg-amber-100/90 dark:bg-amber-600/25'
+                                }
+                              />
+                              <Clock className="relative z-10 w-4 h-4" />
                             </button>
 
-                            {/* Botão Concluída / Homologada (Check) */}
+                            {/* Botão Concluída / Homologada (Check - Preenchimento Líquido Esmeralda) */}
                             <button
                               type="button"
                               onClick={() => onToggleHomologada?.(lic.id)}
-                              className={`p-1.5 rounded-md border transition-colors cursor-pointer flex items-center justify-center ${
+                              className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.homologada
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
-                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200'
+                                  ? 'bg-slate-50 dark:bg-slate-900 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-200'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-200'
                               }`}
                               title={
                                 lic.homologada
@@ -1054,7 +934,11 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                                   : 'Marcar como concluída / homologada'
                               }
                             >
-                              <Check className="w-4 h-4 stroke-[2.5]" />
+                              <LiquidButtonFill
+                                ativo={!!lic.homologada}
+                                fillClass="bg-emerald-200/90 dark:bg-emerald-600/45"
+                              />
+                              <Check className="relative z-10 w-4 h-4 stroke-[2.5]" />
                             </button>
                           </div>
 

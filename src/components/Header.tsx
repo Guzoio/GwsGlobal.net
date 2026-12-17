@@ -22,6 +22,7 @@ interface HeaderProps {
   onToggleSidebar?: () => void;
   onVoltar?: () => void;
   podeVoltar?: boolean;
+  mostrarCalculadora?: boolean;
   onAbrirCalculadora?: () => void;
   onLogout?: () => void;
   statusNuvem?: 'conectando' | 'conectado' | 'desconectado';
@@ -40,6 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSidebar,
   onVoltar,
   podeVoltar = false,
+  mostrarCalculadora = false,
   onAbrirCalculadora,
   onLogout,
   cloudStatus,
@@ -100,12 +102,16 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <div
-            className="flex items-center select-none min-w-0"
-            title="GWS.net — Sistema de Gestão de Licitações"
+            className="flex items-center select-none shrink-0"
+            title="GWS Global — Sistema de Gestão de Licitações"
           >
-            <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-none truncate">
-              GWS.net
-            </span>
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg overflow-hidden bg-[#0B1D3A] dark:bg-transparent border border-slate-300/60 dark:border-transparent flex items-center justify-center shrink-0">
+              <img
+                src="/assets/aistudio/image-Photoroom_ee5f3f05.png"
+                alt="GWS Global"
+                className="w-full h-full object-contain scale-[1.18] translate-y-[3%] select-none pointer-events-none"
+              />
+            </div>
           </div>
         </div>
 
@@ -191,17 +197,19 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </button>
 
-          {/* Botão CALCULAR (Abre calculadora de oferta) */}
-          <button
-            type="button"
-            onClick={onAbrirCalculadora}
-            className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-3.5 sm:py-2 text-xs font-semibold text-white bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-            title="Abrir Calculadora de Limite de Oferta e Custos"
-            aria-label="Abrir Calculadora"
-          >
-            <Calculator className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Calcular</span>
-          </button>
+          {/* Botão CALCULAR (Visível apenas dentro da edição de licitações) */}
+          {mostrarCalculadora && onAbrirCalculadora && (
+            <button
+              type="button"
+              onClick={onAbrirCalculadora}
+              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-3.5 sm:py-2 text-xs font-semibold text-white bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              title="Abrir Pitágoras — Viabilidade & Limite de Oferta"
+              aria-label="Abrir Calculadora Pitágoras"
+            >
+              <Calculator className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Calcular</span>
+            </button>
+          )}
 
           {/* Botão SAIR (Logout do sistema) */}
           <button
