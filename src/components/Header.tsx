@@ -33,6 +33,7 @@ interface HeaderProps {
   onNavegarParaAlerta?: (alerta: AlertaCobranca) => void;
   onTestarSomNotificacao?: () => void;
   onConcluirAvisoPregoeiro?: (licitacaoId: number) => void;
+  coresResponsaveis?: Record<string, string>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -51,6 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNavegarParaAlerta,
   onTestarSomNotificacao,
   onConcluirAvisoPregoeiro,
+  coresResponsaveis,
 }) => {
   return (
     <header className="sticky top-0 z-30 bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
@@ -180,6 +182,7 @@ export const Header: React.FC<HeaderProps> = ({
             onNavegarParaAlerta={onNavegarParaAlerta}
             onTestarSom={onTestarSomNotificacao || (() => {})}
             onConcluirAvisoPregoeiro={onConcluirAvisoPregoeiro}
+            coresResponsaveis={coresResponsaveis}
           />
 
           {/* Alternar Modo Escuro / Claro */}

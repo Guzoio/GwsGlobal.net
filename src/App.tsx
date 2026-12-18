@@ -4,8 +4,10 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
+import { PageTransition, PageTransitionDirection } from './components/PageTransition';
 import { HistoricoTab } from './components/HistoricoTab';
 import { CadastrarLicitacaoTab } from './components/CadastrarLicitacaoTab';
 import { MontarPropostaTab } from './components/MontarPropostaTab';
@@ -72,7 +74,7 @@ import {
 import { gerarArquivoPdf, baixarBlobPdf } from './utils/pdfGenerator';
 import { converterParaFormatoInputDate, compararLicitacoesPorDataCadastroDesc, encontrarLicitacaoDuplicada } from './utils/numberToWordsPtBr';
 import { consultarCapagEmLoteApi } from './utils/capagHelper';
-import { CheckCircle2, AlertCircle, Landmark, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Landmark, X, Bell, ArrowRight } from 'lucide-react';
 import { obterTema, aplicarTema, alternarTema, ThemeMode } from './utils/theme';
 import {
   CorResponsavelId,
@@ -116,6 +118,9 @@ export default function App() {
   const [cobrancas, setCobrancas] = useState<Cobranca[]>(() => obterCobrancasLocal());
   const [cobrancaDestaqueId, setCobrancaDestaqueId] = useState<string | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<string>('historico');
+  const [navDirection, setNavDirection] = useState<PageTransitionDirection>('forward');
+  const [navTick, setNavTick] = useState<number>(0);
+  const pendingScrollYRef = useRef<number | null>(null);
   const [historicoNavegacao, setHistoricoNavegacao] = useState<
     { aba: string; licitacaoId: number | null; scrollY: number }[]
   >([]);
@@ -140,6 +145,7 @@ export default function App() {
     const horaAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
 
     for (const lic of licitacoes) {
+      if ((lic.modalidade || '').trim().toLowerCase() === 'compra direta') continue;
       if (!lic.acompanhamento) continue;
       if (!lic.avisoData || lic.avisoConcluido) continue;
 
@@ -161,6 +167,10 @@ export default function App() {
           id: `pregoeiro_${lic.id}_${isoData}_${lic.avisoHora || ''}`,
           licitacaoId: Number(lic.id),
           prefeitura: lic.orgao,
+          processoPregao: lic.processo_pregao || '',
+          modalidade: lic.modalidade || '',
+          responsavel: lic.responsavel || '',
+          observacao: (lic.avisoMensagem || '').trim(),
           horario: lic.avisoHora,
           tipo: 'pregoeiro_retorno',
           titulo: `Retorno Pregoeiro: ${lic.orgao}`,
@@ -182,14 +192,37 @@ export default function App() {
     return alertasPregoeiro;
   }, [alertasPregoeiro]);
 
-  // Alerta sonoro automático sempre que novos alertas forem detectados
-  const qtdAlertasAnteriorRef = React.useRef<number>(todosAlertasSininho.length);
+  // Alerta sonoro automático + aviso clicável sempre que novos alertas chegarem
+  const [alertaPopup, setAlertaPopup] = useState<AlertaCobranca | null>(null);
+  const idsAlertasVistosRef = React.useRef<Set<string>>(
+    new Set(todosAlertasSininho.map(a => a.id))
+  );
+  const inicializadoAlertasRef = React.useRef<boolean>(false);
   useEffect(() => {
-    if (todosAlertasSininho.length > qtdAlertasAnteriorRef.current) {
-      tocarSomNotificacao();
+    if (!inicializadoAlertasRef.current) {
+      idsAlertasVistosRef.current = new Set(todosAlertasSininho.map(a => a.id));
+      inicializadoAlertasRef.current = true;
+      return;
     }
-    qtdAlertasAnteriorRef.current = todosAlertasSininho.length;
-  }, [todosAlertasSininho.length]);
+
+    const novosAlertas = todosAlertasSininho.filter(
+      a => !idsAlertasVistosRef.current.has(a.id)
+    );
+    idsAlertasVistosRef.current = new Set(todosAlertasSininho.map(a => a.id));
+
+    if (novosAlertas.length > 0) {
+      tocarSomNotificacao();
+      setAlertaPopup(novosAlertas[0]);
+    }
+  }, [todosAlertasSininho]);
+
+  useEffect(() => {
+    if (!alertaPopup) return;
+    const timer = window.setTimeout(() => {
+      setAlertaPopup(prev => (prev && prev.id === alertaPopup.id ? null : prev));
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [alertaPopup]);
   const [licitacaoSelecionadaId, setLicitacaoSelecionadaIdState] = useState<number | null>(() => {
     try {
       const salvo = localStorage.getItem('gws_licitacao_selecionada_id');
@@ -198,6 +231,7 @@ export default function App() {
       return null;
     }
   });
+  const [focoLicitacao, setFocoLicitacao] = useState<{ id: number; ts: number } | null>(null);
 
   const setLicitacaoSelecionadaId = useCallback((idOuFn: number | null | ((prev: number | null) => number | null)) => {
     setLicitacaoSelecionadaIdState(prev => {
@@ -225,6 +259,9 @@ export default function App() {
             scrollY: scrollAtual,
           },
         ]);
+        pendingScrollYRef.current = 0;
+        setNavDirection('forward');
+        setNavTick(t => t + 1);
       }
       if (novoLicId !== undefined) {
         setLicitacaoSelecionadaId(novoLicId);
@@ -237,21 +274,21 @@ export default function App() {
   const handleVoltar = useCallback(() => {
     if (historicoNavegacao.length === 0) {
       if (abaAtiva !== 'historico') {
+        pendingScrollYRef.current = 0;
+        setNavDirection('back');
+        setNavTick(t => t + 1);
         setAbaAtiva('historico');
       }
       return;
     }
     const anterior = historicoNavegacao[historicoNavegacao.length - 1];
     setHistoricoNavegacao(prev => prev.slice(0, -1));
+    pendingScrollYRef.current = anterior.scrollY || 0;
+    setNavDirection('back');
+    setNavTick(t => t + 1);
     setAbaAtiva(anterior.aba);
     if (anterior.licitacaoId !== undefined) {
       setLicitacaoSelecionadaId(anterior.licitacaoId);
-    }
-    if (typeof window !== 'undefined') {
-      const targetY = anterior.scrollY || 0;
-      setTimeout(() => {
-        window.scrollTo({ top: targetY, behavior: 'auto' });
-      }, 40);
     }
   }, [historicoNavegacao, abaAtiva, setLicitacaoSelecionadaId]);
   const [timbradoConfig, setTimbradoConfig] = useState<PapelTimbradoConfig>(() =>
@@ -1121,7 +1158,10 @@ export default function App() {
     salvarLicitacaoNuvem(licModificada).catch(err => {
       console.warn('Aviso ao sincronizar aviso do pregoeiro na nuvem:', err);
     });
-    qtdAlertasAnteriorRef.current = qtdAlertasAnteriorRef.current + 1;
+    const isoAviso = dataAviso.includes('/')
+      ? dataAviso.split('/').reverse().map((p, i) => (i > 0 ? p.padStart(2, '0') : p)).join('-')
+      : dataAviso;
+    idsAlertasVistosRef.current.add(`pregoeiro_${licId}_${isoAviso}_${horaAviso || ''}`);
     mostrarToast('Lembrete de retorno do pregoeiro salvo com sucesso!');
   };
 
@@ -1395,36 +1435,49 @@ export default function App() {
   const licitacaoAtual = licitacoes.find(l => Number(l.id) === Number(licitacaoSelecionadaId)) || licitacoes[0] || null;
   const temItensNaLicAtual = itens.some(i => Number(i.licitacao_id) === Number(licitacaoSelecionadaId));
 
-  // Se não estiver autenticado, bloqueia completamente o sistema e exibe apenas a tela de login
-  if (!autenticado) {
-    return (
-      <>
-        <LoginScreen
-          acessoConfig={acessoConfig}
-          onLoginSucesso={handleLoginSucesso}
-        />
-        {toast && (
-          <div
-            className={`fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 px-4 py-3 rounded-lg shadow-lg border text-xs font-semibold flex items-center gap-2 transition-all ${
-              toast.tipo === 'sucesso'
-                ? 'bg-slate-900 text-white border-slate-700'
-                : 'bg-rose-900 text-white border-rose-700'
-            }`}
-          >
-            {toast.tipo === 'sucesso' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            )}
-            <span className="min-w-0">{toast.mensagem}</span>
-          </div>
-        )}
-      </>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-[#D4DAE2] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 relative overflow-x-hidden">
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence mode="wait" initial={false}>
+        {!autenticado ? (
+          <motion.div
+            key="login-screen"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.25, ease: [0.22, 1, 0.36, 1] } }}
+            exit={{ opacity: 0, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+          >
+            <LoginScreen
+              acessoConfig={acessoConfig}
+              onLoginSucesso={handleLoginSucesso}
+            />
+            {toast && (
+              <div
+                className={`fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 px-4 py-3 rounded-lg shadow-lg border text-xs font-semibold flex items-center gap-2 transition-all ${
+                  toast.tipo === 'sucesso'
+                    ? 'bg-slate-900 text-white border-slate-700'
+                    : 'bg-rose-900 text-white border-rose-700'
+                }`}
+              >
+                {toast.tipo === 'sucesso' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                )}
+                <span className="min-w-0">{toast.mensagem}</span>
+              </div>
+            )}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="app-workspace"
+            initial={{ opacity: 0 }}
+            animate={{
+              opacity: 1,
+              transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+              transitionEnd: { transform: 'none' },
+            }}
+            exit={{ opacity: 0, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+            className="min-h-screen bg-[#E4E2DD] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 relative overflow-x-hidden"
+          >
       {/* Barra de navegação do topo (Menu, Logo, Nuvem, Tema e Sair; Calcular apenas na edição) */}
       <Header
         sidebarAberta={sidebarMobileAberta}
@@ -1442,10 +1495,22 @@ export default function App() {
         onAlternarTema={handleAlternarTema}
         alertasCobrancas={todosAlertasSininho}
         onNavegarParaAlerta={(alerta) => {
-          navegarPara('historico', alerta.licitacaoId || undefined);
+          const alvoId = alerta.licitacaoId ? Number(alerta.licitacaoId) : undefined;
+          setAlertaPopup(null);
+          if (abaAtiva !== 'historico') {
+            navegarPara('historico', alvoId);
+            // Evita que o scrollTo(0) da transição sobrescreva a rolagem até a linha piscando
+            pendingScrollYRef.current = null;
+          } else if (alvoId) {
+            setLicitacaoSelecionadaId(alvoId);
+          }
+          if (alvoId) {
+            setFocoLicitacao({ id: alvoId, ts: Date.now() });
+          }
         }}
         onTestarSomNotificacao={tocarSomNotificacao}
         onConcluirAvisoPregoeiro={handleConcluirAvisoPregoeiro}
+        coresResponsaveis={coresResponsaveis}
       />
 
       {/* Painel lateral deslizante da Calculadora Pitágoras (Exclusivo da edição de licitações) */}
@@ -1610,6 +1675,73 @@ export default function App() {
         </div>
       )}
 
+      {/* Banner clicável quando chegar nova notificação em tempo real */}
+      {alertaPopup && (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            const alvoId = alertaPopup.licitacaoId ? Number(alertaPopup.licitacaoId) : undefined;
+            setAlertaPopup(null);
+            if (abaAtiva !== 'historico') {
+              navegarPara('historico', alvoId);
+              pendingScrollYRef.current = null;
+            } else if (alvoId) {
+              setLicitacaoSelecionadaId(alvoId);
+            }
+            if (alvoId) {
+              setFocoLicitacao({ id: alvoId, ts: Date.now() });
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              const alvoId = alertaPopup.licitacaoId ? Number(alertaPopup.licitacaoId) : undefined;
+              setAlertaPopup(null);
+              if (abaAtiva !== 'historico') {
+                navegarPara('historico', alvoId);
+                pendingScrollYRef.current = null;
+              } else if (alvoId) {
+                setLicitacaoSelecionadaId(alvoId);
+              }
+              if (alvoId) {
+                setFocoLicitacao({ id: alvoId, ts: Date.now() });
+              }
+            }
+          }}
+          className="fixed bottom-16 left-3 right-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 p-3.5 rounded-lg bg-white dark:bg-[#0F172A] border-2 border-amber-500 shadow-2xl cursor-pointer group hover:border-amber-400 transition-colors flex items-start gap-3"
+        >
+          <div className="p-2 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 shrink-0 mt-0.5">
+            <Bell className="w-4 h-4 gws-bell-icon-ring" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {alertaPopup.titulo}
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAlertaPopup(null);
+                }}
+                className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+                aria-label="Fechar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
+              {alertaPopup.observacao || alertaPopup.mensagem}
+            </p>
+            <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 group-hover:translate-x-0.5 transition-transform">
+              <span>Clique para abrir e destacar na lista</span>
+              <ArrowRight className="w-3 h-3" />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast flutuante */}
       {toast && (
         <div
@@ -1680,6 +1812,18 @@ export default function App() {
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Conteúdo Principal mantido com largura padrão consistente */}
           <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+            <AnimatePresence
+              mode="wait"
+              initial={false}
+              onExitComplete={() => {
+                if (typeof window !== 'undefined' && pendingScrollYRef.current !== null) {
+                  const targetY = pendingScrollYRef.current;
+                  pendingScrollYRef.current = null;
+                  window.scrollTo({ top: targetY, behavior: 'auto' });
+                }
+              }}
+            >
+              <PageTransition key={`${abaAtiva}-${navTick}`} direction={navDirection}>
         {abaAtiva === 'historico' && (
           <HistoricoTab
             licitacoes={licitacoes}
@@ -1713,6 +1857,7 @@ export default function App() {
             onInspecionarCapag={(ente, orgaoOriginal, alternativas) =>
               setCapagModalInspecao({ ente, orgaoOriginal, alternativas })
             }
+            focoLicitacao={focoLicitacao}
           />
         )}
 
@@ -1824,6 +1969,8 @@ export default function App() {
             onNovaLicitacao={() => navegarPara('cadastrar')}
           />
         )}
+              </PageTransition>
+            </AnimatePresence>
       </main>
 
       {/* Rodapé com mensagem inspiradora e informações do sistema */}
@@ -1851,6 +1998,9 @@ export default function App() {
       </footer>
         </div>
       </div>
-    </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }

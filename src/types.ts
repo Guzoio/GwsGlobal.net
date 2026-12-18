@@ -308,6 +308,10 @@ export interface AlertaCobranca {
   cobrancaId?: string;
   licitacaoId?: number;
   prefeitura: string;
+  processoPregao?: string;
+  modalidade?: string;
+  responsavel?: string;
+  observacao?: string;
   numeroNota?: string;
   valorNota?: number;
   horario?: string;

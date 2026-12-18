@@ -40,7 +40,7 @@ import { interpretarNotaCapag, obterSemaforoCapag } from '../utils/capagHelper';
 import { ModalDeclaracaoUnificada } from './ModalDeclaracaoUnificada';
 import { LiquidButtonFill, MagneticButton } from './LiquidButtons';
 
-const HISTORICO_FILTROS_SESSION_KEY = 'gws_historico_filtros_sessao';
+const HISTORICO_FILTROS_SESSION_KEY = 'gws_historico_filtros_sessao_v2';
 
 interface FiltrosHistoricoSessao {
   busca?: string;
@@ -110,6 +110,7 @@ interface HistoricoTabProps {
   onAtualizarPlataforma?: (id: number, novaPlataforma: 'BLL' | 'BNC') => void;
   capagPorOrgao?: Record<string, CapagLoteMatch>;
   onInspecionarCapag?: (ente: CapagEnte, orgaoOriginal?: string, alternativas?: CapagEnte[]) => void;
+  focoLicitacao?: { id: number; ts: number } | null;
 }
 
 export const HistoricoTab: React.FC<HistoricoTabProps> = ({
@@ -139,7 +140,9 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
   onAtualizarPlataforma,
   capagPorOrgao = {},
   onInspecionarCapag,
+  focoLicitacao = null,
 }) => {
+  const [linhaDestacada, setLinhaDestacada] = useState<{ id: number; ts: number } | null>(null);
   const filtrosIniciais = useMemo(() => lerFiltrosSessaoLocal(), []);
   const [busca, setBusca] = useState<string>(() => filtrosIniciais.busca || '');
   const [filtroResponsavel, setFiltroResponsavel] = useState<string>(
@@ -153,7 +156,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
     () => filtrosIniciais.filtroPlataforma || 'todas'
   );
   const [filtroCompraDireta, setFiltroCompraDireta] = useState<'todos' | 'licitacoes' | 'compra_direta'>(
-    () => filtrosIniciais.filtroCompraDireta || 'todos'
+    () => filtrosIniciais.filtroCompraDireta || 'licitacoes'
   );
   const [licitacaoParaExcluir, setLicitacaoParaExcluir] = useState<Licitacao | null>(null);
 
@@ -288,13 +291,17 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
     filtroCompraDireta,
   ]);
 
-  // Contagem de licitações por acompanhamento e concluídas
+  // Contagem de licitações por acompanhamento e concluídas (sem Compra Direta)
   const contagemAcompanhar = useMemo(() => {
-    return licitacoes.filter(l => !!l.acompanhamento).length;
+    return licitacoes.filter(
+      l => !!l.acompanhamento && (l.modalidade || '').trim().toLowerCase() !== 'compra direta'
+    ).length;
   }, [licitacoes]);
 
   const contagemHomologadas = useMemo(() => {
-    return licitacoes.filter(l => !!l.homologada).length;
+    return licitacoes.filter(
+      l => !!l.homologada && (l.modalidade || '').trim().toLowerCase() !== 'compra direta'
+    ).length;
   }, [licitacoes]);
 
   const contagemBLL = useMemo(() => {
@@ -319,7 +326,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
       filtroData ||
       filtroAcompanhamento !== 'todos' ||
       filtroPlataforma !== 'todas' ||
-      filtroCompraDireta !== 'todos'
+      filtroCompraDireta !== 'licitacoes'
   );
 
   const limparTodosFiltros = () => {
@@ -328,8 +335,58 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
     setFiltroData('');
     setFiltroAcompanhamento('todos');
     setFiltroPlataforma('todas');
-    setFiltroCompraDireta('todos');
+    setFiltroCompraDireta('licitacoes');
   };
+
+  // Rola suavemente até a licitação clicada no Quadro de Avisos/Sininho e pisca a marcação (1x por clique)
+  const ultimoFocoTratadoRef = React.useRef<number | null>(null);
+  useEffect(() => {
+    if (!focoLicitacao) return;
+    if (ultimoFocoTratadoRef.current === focoLicitacao.ts) return;
+
+    const alvoId = Number(focoLicitacao.id);
+    const licAlvo = licitacoes.find(l => Number(l.id) === alvoId);
+    if (!licAlvo) return;
+
+    const estaVisivel = licitacoesFiltradas.some(l => Number(l.id) === alvoId);
+    if (!estaVisivel) {
+      const alvoEhCompraDireta = (licAlvo.modalidade || '').trim().toLowerCase() === 'compra direta';
+      setBusca('');
+      setFiltroResponsavel('Todos');
+      setFiltroData('');
+      setFiltroAcompanhamento('todos');
+      setFiltroPlataforma('todas');
+      setFiltroCompraDireta(alvoEhCompraDireta ? 'compra_direta' : 'licitacoes');
+      return;
+    }
+
+    ultimoFocoTratadoRef.current = focoLicitacao.ts;
+    setLinhaDestacada({ id: alvoId, ts: focoLicitacao.ts });
+
+    const rolarParaLinha = () => {
+      const row = document.querySelector<HTMLTableRowElement>(
+        `tr[data-licitacao-row-id="${alvoId}"]`
+      );
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+
+    const scrollTimer = window.setTimeout(rolarParaLinha, 180);
+    const scrollFallbackTimer = window.setTimeout(rolarParaLinha, 480);
+
+    const clearTimer = window.setTimeout(() => {
+      setLinhaDestacada(prev =>
+        prev && prev.ts === focoLicitacao.ts ? null : prev
+      );
+    }, 5500);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(scrollFallbackTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focoLicitacao, licitacoes, licitacoesFiltradas, temFiltroAtivo]);
 
   // Contagem de licitações por responsável
   const contagemPorResponsavel = useMemo(() => {
@@ -760,8 +817,17 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                   const responsavelAtual = lic.responsavel || 'Gustavo';
                   const plat = (lic.plataforma || 'BLL').toUpperCase();
 
+                  const estaDestacada =
+                    linhaDestacada !== null && Number(linhaDestacada.id) === Number(lic.id);
+
                   return (
-                    <tr key={lic.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
+                    <tr
+                      key={estaDestacada ? `${lic.id}-foco-${linhaDestacada.ts}` : lic.id}
+                      data-licitacao-row-id={lic.id}
+                      className={`hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors ${
+                        estaDestacada ? 'gws-row-highlight-blink' : ''
+                      }`}
+                    >
                       <td className="py-3.5 px-4 font-mono text-slate-400 dark:text-slate-500 font-medium tabular-nums">
                         #{lic.id}
                       </td>
@@ -893,6 +959,14 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                       </td>
                       {/* Coluna de Acompanhamento (👁 Acompanhar, ⏰ Alerta Pregoeiro e ✓ Concluída/Homologada) */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        {(lic.modalidade || '').trim().toLowerCase() === 'compra direta' ? (
+                          <span
+                            className="text-xs text-slate-400 dark:text-slate-600 select-none"
+                            title="Compra Direta não utiliza acompanhamento"
+                          >
+                            —
+                          </span>
+                        ) : (
                         <div className="flex flex-col items-center justify-center gap-1">
                           <div className="flex items-center justify-center gap-1.5">
                             {/* Botão Acompanhar (Olho - Preenchimento Líquido Âmbar) */}
@@ -989,6 +1063,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                             </button>
                           )}
                         </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
