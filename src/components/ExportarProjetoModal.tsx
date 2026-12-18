@@ -16,6 +16,7 @@ import {
   Globe,
   Loader2,
 } from 'lucide-react';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 interface ExportarProjetoModalProps {
   aberto: boolean;
@@ -27,10 +28,9 @@ export const ExportarProjetoModal: React.FC<ExportarProjetoModalProps> = ({
   onFechar,
 }) => {
   const [copiadoPasso, setCopiadoPasso] = useState<string | null>(null);
-  const [baixandoDist, setBaixandoDist] = useState(false);
-  const [baixandoFonte, setBaixandoFonte] = useState(false);
-  const [baixandoPython, setBaixandoPython] = useState(false);
-  const [statusProgresso, setStatusProgresso] = useState<string>('');
+  const { progresso: progressoDist, executarComProgresso: executarDist } = useLiquidDownloadProgress();
+  const { progresso: progressoFonte, executarComProgresso: executarFonte } = useLiquidDownloadProgress();
+  const { progresso: progressoPython, executarComProgresso: executarPython } = useLiquidDownloadProgress();
 
   if (!aberto) return null;
 
@@ -43,137 +43,129 @@ export const ExportarProjetoModal: React.FC<ExportarProjetoModalProps> = ({
   // Gerador de ZIP do DIST 100% direto no navegador (Garante que nunca venha corrompido)
   const baixarDistViaJSZip = async () => {
     try {
-      setBaixandoDist(true);
-      setStatusProgresso('Coletando arquivos compilados...');
-
-      const res = await fetch('/api/exportar/dist-files');
-      if (!res.ok) {
-        throw new Error(`Falha no servidor: ${res.status} ${res.statusText}`);
-      }
-      const data = await res.json();
-      if (!data.sucesso || !data.arquivos || data.arquivos.length === 0) {
-        throw new Error(data.erro || 'Nenhum arquivo compilado retornado.');
-      }
-
-      setStatusProgresso(`Compactando ${data.arquivos.length} arquivos...`);
-      const zip = new JSZip();
-
-      for (const arq of data.arquivos) {
-        if (arq.isBase64) {
-          zip.file(arq.path, arq.content, { base64: true });
-        } else {
-          zip.file(arq.path, arq.content);
+      await executarDist(async definirProgresso => {
+        definirProgresso(12);
+        const res = await fetch('/api/exportar/dist-files');
+        if (!res.ok) {
+          throw new Error(`Falha no servidor: ${res.status} ${res.statusText}`);
         }
-      }
-
-      setStatusProgresso('Gerando arquivo ZIP final...');
-      const blob = await zip.generateAsync(
-        {
-          type: 'blob',
-          compression: 'DEFLATE',
-          compressionOptions: { level: 9 },
-        },
-        (metadata) => {
-          setStatusProgresso(`Compactando: ${Math.round(metadata.percent)}%`);
+        definirProgresso(28);
+        const data = await res.json();
+        if (!data.sucesso || !data.arquivos || data.arquivos.length === 0) {
+          throw new Error(data.erro || 'Nenhum arquivo compilado retornado.');
         }
-      );
 
-      const urlBlob = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = urlBlob;
-      link.download = 'gws_sistema_dist_hostinger.zip';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+        const zip = new JSZip();
+        for (const arq of data.arquivos) {
+          if (arq.isBase64) {
+            zip.file(arq.path, arq.content, { base64: true });
+          } else {
+            zip.file(arq.path, arq.content);
+          }
+        }
+        definirProgresso(40);
 
-      setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
-      setStatusProgresso('');
+        const blob = await zip.generateAsync(
+          {
+            type: 'blob',
+            compression: 'DEFLATE',
+            compressionOptions: { level: 9 },
+          },
+          (metadata) => {
+            definirProgresso(40 + Math.round(metadata.percent * 0.56));
+          }
+        );
+
+        const urlBlob = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = urlBlob;
+        link.download = 'gws_sistema_dist_hostinger.zip';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
+      });
     } catch (err: any) {
       console.error('Erro ao gerar dist.zip no navegador:', err);
       alert('Erro ao gerar o arquivo ZIP: ' + (err?.message || 'Tente novamente.'));
-      setStatusProgresso('');
-    } finally {
-      setBaixandoDist(false);
     }
   };
 
   // Gerador de ZIP do Código-Fonte Completo direto no navegador
   const baixarFonteViaJSZip = async () => {
     try {
-      setBaixandoFonte(true);
-      setStatusProgresso('Coletando código-fonte...');
-
-      const res = await fetch('/api/exportar/projeto-files');
-      if (!res.ok) {
-        throw new Error(`Falha no servidor: ${res.status} ${res.statusText}`);
-      }
-      const data = await res.json();
-      if (!data.sucesso || !data.arquivos || data.arquivos.length === 0) {
-        throw new Error(data.erro || 'Nenhum arquivo retornado.');
-      }
-
-      setStatusProgresso(`Compactando ${data.arquivos.length} arquivos de código...`);
-      const zip = new JSZip();
-
-      for (const arq of data.arquivos) {
-        if (arq.isBase64) {
-          zip.file(arq.path, arq.content, { base64: true });
-        } else {
-          zip.file(arq.path, arq.content);
+      await executarFonte(async definirProgresso => {
+        definirProgresso(12);
+        const res = await fetch('/api/exportar/projeto-files');
+        if (!res.ok) {
+          throw new Error(`Falha no servidor: ${res.status} ${res.statusText}`);
         }
-      }
-
-      setStatusProgresso('Gerando arquivo ZIP...');
-      const blob = await zip.generateAsync(
-        {
-          type: 'blob',
-          compression: 'DEFLATE',
-          compressionOptions: { level: 9 },
-        },
-        (metadata) => {
-          setStatusProgresso(`Compactando: ${Math.round(metadata.percent)}%`);
+        definirProgresso(28);
+        const data = await res.json();
+        if (!data.sucesso || !data.arquivos || data.arquivos.length === 0) {
+          throw new Error(data.erro || 'Nenhum arquivo retornado.');
         }
-      );
 
-      const urlBlob = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = urlBlob;
-      link.download = 'gws_sistema_licitacoes_codigo_fonte.zip';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+        const zip = new JSZip();
+        for (const arq of data.arquivos) {
+          if (arq.isBase64) {
+            zip.file(arq.path, arq.content, { base64: true });
+          } else {
+            zip.file(arq.path, arq.content);
+          }
+        }
+        definirProgresso(40);
 
-      setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
-      setStatusProgresso('');
+        const blob = await zip.generateAsync(
+          {
+            type: 'blob',
+            compression: 'DEFLATE',
+            compressionOptions: { level: 9 },
+          },
+          (metadata) => {
+            definirProgresso(40 + Math.round(metadata.percent * 0.56));
+          }
+        );
+
+        const urlBlob = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = urlBlob;
+        link.download = 'gws_sistema_licitacoes_codigo_fonte.zip';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
+      });
     } catch (err: any) {
       console.error('Erro ao gerar zip do código:', err);
       alert('Erro ao gerar arquivo ZIP: ' + (err?.message || 'Tente novamente.'));
-      setStatusProgresso('');
-    } finally {
-      setBaixandoFonte(false);
     }
   };
 
   // Download do app.py via Blob
   const baixarPython = async () => {
     try {
-      setBaixandoPython(true);
-      const res = await fetch('/api/exportar/app-py');
-      if (!res.ok) throw new Error('Não foi possível obter o app.py');
-      const blob = await res.blob();
-      const urlBlob = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = urlBlob;
-      a.download = 'app.py';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
+      await executarPython(async definirProgresso => {
+        definirProgresso(30);
+        const res = await fetch('/api/exportar/app-py');
+        if (!res.ok) throw new Error('Não foi possível obter o app.py');
+        definirProgresso(70);
+        const blob = await res.blob();
+        definirProgresso(92);
+        const urlBlob = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = urlBlob;
+        a.download = 'app.py';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(urlBlob), 10000);
+      });
     } catch (err: any) {
       console.error('Erro ao baixar app.py:', err);
       alert('Erro ao baixar app.py: ' + err.message);
-    } finally {
-      setBaixandoPython(false);
     }
   };
 
@@ -240,23 +232,13 @@ export const ExportarProjetoModal: React.FC<ExportarProjetoModalProps> = ({
                 </div>
               </div>
 
-              <button
+              <LiquidDownloadButton
                 onClick={baixarDistViaJSZip}
-                disabled={baixandoDist}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white text-xs font-bold rounded-lg shadow-md flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                {baixandoDist ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>{statusProgresso || 'Gerando ZIP...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4 text-emerald-100" />
-                    <span>Baixar ZIP para Hostinger</span>
-                  </>
-                )}
-              </button>
+                progresso={progressoDist}
+                label="Baixar ZIP para Hostinger"
+                className="px-5 py-2.5"
+                icon="download"
+              />
             </div>
 
             <div className="bg-white border border-emerald-200 rounded-lg p-3 text-xs text-slate-700 space-y-2 mt-2">
@@ -374,23 +356,13 @@ export const ExportarProjetoModal: React.FC<ExportarProjetoModalProps> = ({
                 </div>
               </div>
 
-              <button
+              <LiquidDownloadButton
                 onClick={baixarFonteViaJSZip}
-                disabled={baixandoFonte}
-                className="px-4 py-2.5 bg-[#0F2C59] hover:bg-[#163c78] active:scale-98 text-white text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                {baixandoFonte ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>{statusProgresso || 'Gerando ZIP...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4 text-amber-400" />
-                    <span>Baixar Código-Fonte (.zip)</span>
-                  </>
-                )}
-              </button>
+                progresso={progressoFonte}
+                label="Baixar Código-Fonte (.zip)"
+                className="px-4 py-2.5"
+                icon="download"
+              />
             </div>
 
             <div className="bg-slate-950 text-slate-200 rounded-lg p-3 text-xs font-mono relative mt-3">
@@ -438,23 +410,13 @@ export const ExportarProjetoModal: React.FC<ExportarProjetoModalProps> = ({
                 </div>
               </div>
 
-              <button
+              <LiquidDownloadButton
                 onClick={baixarPython}
-                disabled={baixandoPython}
-                className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-98 text-white text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                {baixandoPython ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Baixando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>Baixar app.py</span>
-                  </>
-                )}
-              </button>
+                progresso={progressoPython}
+                label="Baixar app.py"
+                className="px-4 py-2.5"
+                icon="download"
+              />
             </div>
 
             <div className="bg-slate-900 text-slate-200 rounded-lg p-3 text-xs font-mono relative mt-3">

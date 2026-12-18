@@ -14,7 +14,13 @@ import {
   Building2,
 } from 'lucide-react';
 import { ItemLicitacao } from '../types';
-import { formatarMoeda } from '../utils/numberToWordsPtBr';
+import {
+  formatarMoeda,
+  parseMoedaBrasileira,
+  formatarNumeroInputPtBr,
+  parsePercentualPtBr,
+  formatarPercentualPtBr,
+} from '../utils/numberToWordsPtBr';
 
 interface ModalLucroItemProps {
   item: ItemLicitacao | null;
@@ -48,22 +54,22 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
       // Inicia apenas com o valor ganho explicitamente salvo pelo usuário (não chuta valor aleatório)
       const ganhoSalvo =
         item.valor_ganho !== undefined && item.valor_ganho > 0
-          ? item.valor_ganho.toString()
+          ? formatarNumeroInputPtBr(item.valor_ganho)
           : '';
 
       setValorGanhoStr(ganhoSalvo);
       setCustoFornecedorStr(
         item.custo_fornecedor !== undefined && item.custo_fornecedor > 0
-          ? item.custo_fornecedor.toString()
+          ? formatarNumeroInputPtBr(item.custo_fornecedor)
           : ''
       );
       setAliquotaImpostoStr(
-        item.aliquota_imposto !== undefined ? item.aliquota_imposto.toString() : '10'
+        item.aliquota_imposto !== undefined ? formatarPercentualPtBr(item.aliquota_imposto) : '10'
       );
       setOutrosCustosStr(
         item.outros_custos !== undefined && item.outros_custos > 0
-          ? item.outros_custos.toString()
-          : '0'
+          ? formatarNumeroInputPtBr(item.outros_custos)
+          : ''
       );
     }
   }, [item, aberto]);
@@ -71,10 +77,10 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
   if (!aberto || !item) return null;
 
   const qtd = Math.max(1, item.quantidade || 1);
-  const valorGanhoUnit = parseFloat(valorGanhoStr.replace(',', '.')) || 0;
-  const custoFornecedorUnit = parseFloat(custoFornecedorStr.replace(',', '.')) || 0;
-  const aliquotaImposto = parseFloat(aliquotaImpostoStr.replace(',', '.')) || 0;
-  const outrosCustos = parseFloat(outrosCustosStr.replace(',', '.')) || 0;
+  const valorGanhoUnit = parseMoedaBrasileira(valorGanhoStr) ?? 0;
+  const custoFornecedorUnit = parseMoedaBrasileira(custoFornecedorStr) ?? 0;
+  const aliquotaImposto = Math.min(100, Math.max(0, parsePercentualPtBr(aliquotaImpostoStr) ?? 0));
+  const outrosCustos = parseMoedaBrasileira(outrosCustosStr) ?? 0;
 
   // Cálculos financeiros detalhados
   const totalGanho = valorGanhoUnit * qtd;
@@ -167,11 +173,28 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
                     R$
                   </span>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={valorGanhoStr}
-                    onChange={e => setValorGanhoStr(e.target.value)}
+                    onChange={e => setValorGanhoStr(e.target.value.replace(/[^\d.,]/g, ''))}
+                    onPaste={e => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData('text');
+                      const parsed = parseMoedaBrasileira(text);
+                      if (parsed !== undefined && !isNaN(parsed)) {
+                        setValorGanhoStr(parsed > 0 ? formatarNumeroInputPtBr(parsed) : '');
+                      } else {
+                        setValorGanhoStr(text.replace(/[^\d.,]/g, ''));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseMoedaBrasileira(valorGanhoStr);
+                      if (parsed !== undefined && parsed > 0) {
+                        setValorGanhoStr(formatarNumeroInputPtBr(parsed));
+                      } else if (!valorGanhoStr.trim() || parsed === 0) {
+                        setValorGanhoStr('');
+                      }
+                    }}
                     placeholder="0,00"
                     className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 dark:text-white rounded-lg font-mono font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
@@ -197,11 +220,28 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
                     R$
                   </span>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={custoFornecedorStr}
-                    onChange={e => setCustoFornecedorStr(e.target.value)}
+                    onChange={e => setCustoFornecedorStr(e.target.value.replace(/[^\d.,]/g, ''))}
+                    onPaste={e => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData('text');
+                      const parsed = parseMoedaBrasileira(text);
+                      if (parsed !== undefined && !isNaN(parsed)) {
+                        setCustoFornecedorStr(parsed > 0 ? formatarNumeroInputPtBr(parsed) : '');
+                      } else {
+                        setCustoFornecedorStr(text.replace(/[^\d.,]/g, ''));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseMoedaBrasileira(custoFornecedorStr);
+                      if (parsed !== undefined && parsed > 0) {
+                        setCustoFornecedorStr(formatarNumeroInputPtBr(parsed));
+                      } else if (!custoFornecedorStr.trim() || parsed === 0) {
+                        setCustoFornecedorStr('');
+                      }
+                    }}
                     placeholder="0,00"
                     className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 dark:text-white rounded-lg font-mono font-semibold focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                   />
@@ -226,12 +266,28 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
                 </div>
                 <div className="relative">
                   <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
+                    type="text"
+                    inputMode="decimal"
                     value={aliquotaImpostoStr}
-                    onChange={e => setAliquotaImpostoStr(e.target.value)}
+                    onChange={e => setAliquotaImpostoStr(e.target.value.replace(/[^\d.,]/g, ''))}
+                    onPaste={e => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData('text');
+                      const parsed = parsePercentualPtBr(text);
+                      if (parsed !== undefined && !isNaN(parsed)) {
+                        const clamped = Math.min(100, Math.max(0, parsed));
+                        setAliquotaImpostoStr(formatarPercentualPtBr(clamped));
+                      } else {
+                        setAliquotaImpostoStr(text.replace(/[^\d.,]/g, ''));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parsePercentualPtBr(aliquotaImpostoStr);
+                      if (parsed !== undefined) {
+                        const clamped = Math.min(100, Math.max(0, parsed));
+                        setAliquotaImpostoStr(formatarPercentualPtBr(clamped));
+                      }
+                    }}
                     placeholder="10"
                     className="w-full pl-3 pr-8 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 dark:text-white rounded-lg font-mono font-semibold focus:outline-hidden focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
                   />
@@ -260,11 +316,28 @@ export const ModalLucroItem: React.FC<ModalLucroItemProps> = ({
                     R$
                   </span>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={outrosCustosStr}
-                    onChange={e => setOutrosCustosStr(e.target.value)}
+                    onChange={e => setOutrosCustosStr(e.target.value.replace(/[^\d.,]/g, ''))}
+                    onPaste={e => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData('text');
+                      const parsed = parseMoedaBrasileira(text);
+                      if (parsed !== undefined && !isNaN(parsed)) {
+                        setOutrosCustosStr(parsed > 0 ? formatarNumeroInputPtBr(parsed) : '');
+                      } else {
+                        setOutrosCustosStr(text.replace(/[^\d.,]/g, ''));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseMoedaBrasileira(outrosCustosStr);
+                      if (parsed !== undefined && parsed > 0) {
+                        setOutrosCustosStr(formatarNumeroInputPtBr(parsed));
+                      } else if (!outrosCustosStr.trim() || parsed === 0) {
+                        setOutrosCustosStr('');
+                      }
+                    }}
                     placeholder="0,00"
                     className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 dark:text-white rounded-lg font-mono font-semibold focus:outline-hidden focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500"
                   />

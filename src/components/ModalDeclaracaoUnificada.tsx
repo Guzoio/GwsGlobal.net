@@ -23,6 +23,7 @@ import {
   baixarBlobDeclaracao,
 } from '../utils/declaracaoUnificadaPdf';
 import { LogoGwsGlobal } from './LogoGwsGlobal';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 interface ModalDeclaracaoUnificadaProps {
   aberto: boolean;
@@ -132,6 +133,7 @@ export const ModalDeclaracaoUnificada: React.FC<ModalDeclaracaoUnificadaProps> =
   const [mostrarPrevia, setMostrarPrevia] = useState<boolean>(true);
 
   const [gerando, setGerando] = useState<boolean>(false);
+  const { progresso: progressoPdf, executarComProgresso } = useLiquidDownloadProgress();
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Dados da empresa vindos do timbrado
@@ -221,16 +223,21 @@ export const ModalDeclaracaoUnificada: React.FC<ModalDeclaracaoUnificadaProps> =
   const handleBaixarPdf = async () => {
     try {
       setGerando(true);
-      const dados = obterDadosPreenchidos();
-      const blob = await gerarDeclaracaoUnificadaPdf(dados, timbrado);
+      await executarComProgresso(async definirProgresso => {
+        definirProgresso(25);
+        const dados = obterDadosPreenchidos();
+        definirProgresso(55);
+        const blob = await gerarDeclaracaoUnificadaPdf(dados, timbrado);
+        definirProgresso(90);
 
-      const editalSanitizado = dados.processoEdital.replace(/[/\\?%*:|"<>]/g, '_');
-      const orgaoSanitizado = dados.orgaoPublico.substring(0, 30).replace(/[/\\?%*:|"<>]/g, '_');
-      const nomeArquivo = `Declaracao_Unificada_${editalSanitizado}_${orgaoSanitizado}.pdf`;
+        const editalSanitizado = dados.processoEdital.replace(/[/\\?%*:|"<>]/g, '_');
+        const orgaoSanitizado = dados.orgaoPublico.substring(0, 30).replace(/[/\\?%*:|"<>]/g, '_');
+        const nomeArquivo = `Declaracao_Unificada_${editalSanitizado}_${orgaoSanitizado}.pdf`;
 
-      baixarBlobDeclaracao(blob, nomeArquivo);
-      setFeedback('Declaração Unificada gerada e baixada com sucesso!');
-      setTimeout(() => setFeedback(null), 4000);
+        baixarBlobDeclaracao(blob, nomeArquivo);
+        setFeedback('Declaração Unificada gerada e baixada com sucesso!');
+        setTimeout(() => setFeedback(null), 4000);
+      });
     } catch (err) {
       console.error('Erro ao gerar Declaração Unificada:', err);
       alert('Houve um erro ao gerar o PDF. Verifique os dados e tente novamente.');
@@ -354,19 +361,13 @@ export const ModalDeclaracaoUnificada: React.FC<ModalDeclaracaoUnificadaProps> =
 
               {/* Botão Baixar Direto */}
               <div className="md:col-span-2">
-                <button
-                  type="button"
+                <LiquidDownloadButton
                   onClick={handleBaixarPdf}
+                  progresso={progressoPdf}
                   disabled={gerando}
-                  className="w-full px-3 py-2 text-xs font-bold text-white bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-75"
-                >
-                  {gerando ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileDown className="w-3.5 h-3.5 text-amber-400" />
-                  )}
-                  <span>Baixar PDF</span>
-                </button>
+                  label="Baixar PDF"
+                  className="w-full"
+                />
               </div>
             </div>
 
@@ -623,24 +624,13 @@ export const ModalDeclaracaoUnificada: React.FC<ModalDeclaracaoUnificadaProps> =
           </button>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
-            <button
-              type="button"
+            <LiquidDownloadButton
               onClick={handleBaixarPdf}
+              progresso={progressoPdf}
               disabled={gerando}
-              className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-white bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
-            >
-              {gerando ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Gerando PDF...</span>
-                </>
-              ) : (
-                <>
-                  <FileDown className="w-4 h-4 text-amber-400" />
-                  <span>Baixar Declaração Oficial em PDF</span>
-                </>
-              )}
-            </button>
+              label="Baixar Declaração Oficial em PDF"
+              className="w-full sm:w-auto px-5"
+            />
           </div>
         </div>
       </div>

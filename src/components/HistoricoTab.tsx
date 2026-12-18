@@ -38,6 +38,7 @@ import { obterPapelTimbradoConfig } from '../utils/storage';
 import { obterEstiloCorResponsavel } from '../utils/responsaveisCores';
 import { interpretarNotaCapag, obterSemaforoCapag } from '../utils/capagHelper';
 import { ModalDeclaracaoUnificada } from './ModalDeclaracaoUnificada';
+import { LiquidButtonFill, MagneticButton } from './LiquidButtons';
 
 const HISTORICO_FILTROS_SESSION_KEY = 'gws_historico_filtros_sessao';
 
@@ -81,22 +82,6 @@ function dataParaInput(dataBr: string): string {
   }
   return '';
 }
-
-const LiquidButtonFill: React.FC<{
-  ativo: boolean;
-  fillClass: string;
-}> = ({ ativo, fillClass }) => (
-  <span
-    aria-hidden="true"
-    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
-  >
-    <span
-      className={`absolute inset-0 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${fillClass} ${
-        ativo ? 'translate-y-0 rounded-none' : 'translate-y-full rounded-t-2xl'
-      }`}
-    />
-  </span>
-);
 
 interface HistoricoTabProps {
   licitacoes: Licitacao[];
@@ -472,15 +457,16 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
               );
             })()}
 
-            {/* Botão Nova Licitação */}
-            <button
+            {/* Botão Nova Licitação com efeito imã */}
+            <MagneticButton
               type="button"
               onClick={onNovaLicitacao}
-              className="h-10 px-4 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+              liquidFillClass="bg-white/20"
+              className="h-10 px-4 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <PlusCircle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Nova Licitação</span>
-            </button>
+            </MagneticButton>
           </div>
         </div>
 
@@ -495,18 +481,24 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
               <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroAcompanhamento('todos')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroAcompanhamento === 'todos'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-slate-900 dark:text-white shadow-xs border border-slate-300 dark:border-slate-700'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Mostrar todas as situações"
                 >
-                  Todas ({licitacoes.length})
+                  <LiquidButtonFill
+                    ativo={filtroAcompanhamento === 'todos'}
+                    fillClass="bg-white dark:bg-slate-800"
+                  />
+                  <span className="relative z-10">Todas ({licitacoes.length})</span>
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroAcompanhamento('acompanhar')}
                   className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroAcompanhamento === 'acompanhar'
@@ -524,6 +516,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroAcompanhamento('homologadas')}
                   className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroAcompanhamento === 'homologadas'
@@ -550,39 +543,54 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
               <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroPlataforma('todas')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap active:scale-95 ${
                     filtroPlataforma === 'todas'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-slate-900 dark:text-white shadow-xs border border-slate-300 dark:border-slate-700'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Mostrar todas as plataformas"
                 >
-                  Todas
+                  <LiquidButtonFill
+                    ativo={filtroPlataforma === 'todas'}
+                    fillClass="bg-white dark:bg-slate-800"
+                  />
+                  <span className="relative z-10">Todas</span>
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroPlataforma('BLL')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroPlataforma === 'BLL'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
+                      ? 'text-emerald-900 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-emerald-800 dark:hover:text-emerald-300'
                   }`}
                   title="Filtrar licitações BLL"
                 >
-                  BLL ({contagemBLL})
+                  <LiquidButtonFill
+                    ativo={filtroPlataforma === 'BLL'}
+                    fillClass="bg-emerald-100 dark:bg-emerald-600/35"
+                  />
+                  <span className="relative z-10">BLL ({contagemBLL})</span>
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroPlataforma('BNC')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroPlataforma === 'BNC'
-                      ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-700 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-blue-800 dark:hover:text-blue-300'
+                      ? 'text-blue-900 dark:text-blue-200 border border-blue-300 dark:border-blue-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-blue-800 dark:hover:text-blue-300'
                   }`}
                   title="Filtrar licitações BNC"
                 >
-                  BNC ({contagemBNC})
+                  <LiquidButtonFill
+                    ativo={filtroPlataforma === 'BNC'}
+                    fillClass="bg-blue-100 dark:bg-blue-600/35"
+                  />
+                  <span className="relative z-10">BNC ({contagemBNC})</span>
                 </button>
               </div>
             </div>
@@ -595,40 +603,55 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
               <div className="flex flex-1 sm:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroCompraDireta('todos')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap active:scale-95 ${
                     filtroCompraDireta === 'todos'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-slate-900 dark:text-white shadow-xs border border-slate-300 dark:border-slate-700'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Mostrar licitações e compras diretas juntas"
                 >
-                  Todos
+                  <LiquidButtonFill
+                    ativo={filtroCompraDireta === 'todos'}
+                    fillClass="bg-white dark:bg-slate-800"
+                  />
+                  <span className="relative z-10">Todos</span>
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroCompraDireta('licitacoes')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroCompraDireta === 'licitacoes'
-                      ? 'bg-white dark:bg-slate-800 text-[#0F2C59] dark:text-blue-300 border border-slate-300 dark:border-blue-700 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-[#0F2C59] dark:text-blue-200 border border-slate-300 dark:border-blue-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Mostrar apenas licitações (sem Compra Direta)"
                 >
-                  Licitações ({contagemLicitacoesNormais})
+                  <LiquidButtonFill
+                    ativo={filtroCompraDireta === 'licitacoes'}
+                    fillClass="bg-white dark:bg-blue-600/35"
+                  />
+                  <span className="relative z-10">Licitações ({contagemLicitacoesNormais})</span>
                 </button>
                 <button
                   type="button"
+                  data-liquid-custom="true"
                   onClick={() => setFiltroCompraDireta('compra_direta')}
-                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`relative overflow-hidden flex-1 sm:flex-initial justify-center px-2.5 py-1.5 rounded-md font-semibold transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums active:scale-95 ${
                     filtroCompraDireta === 'compra_direta'
-                      ? 'bg-sky-50 dark:bg-sky-950/70 text-sky-900 dark:text-sky-300 border border-sky-300 dark:border-sky-700 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-sky-800 dark:hover:text-sky-300'
+                      ? 'text-sky-900 dark:text-sky-200 border border-sky-300 dark:border-sky-700 shadow-xs'
+                      : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-sky-800 dark:hover:text-sky-300'
                   }`}
                   title="Mostrar somente Compra Direta"
                 >
-                  <ShoppingBag className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                  <span>Compra Direta ({contagemCompraDireta})</span>
+                  <LiquidButtonFill
+                    ativo={filtroCompraDireta === 'compra_direta'}
+                    fillClass="bg-sky-100 dark:bg-sky-600/35"
+                  />
+                  <ShoppingBag className="relative z-10 w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span className="relative z-10">Compra Direta ({contagemCompraDireta})</span>
                 </button>
               </div>
             </div>
@@ -695,12 +718,15 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                   Limpar Todos os Filtros
                 </button>
               )}
-              <button
+              <MagneticButton
+                type="button"
                 onClick={onNovaLicitacao}
+                liquidFillClass="bg-white/20"
                 className="px-4 py-2 bg-[#0F2C59] hover:bg-[#163c78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                + Cadastrar Nova Licitação
-              </button>
+                <PlusCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Cadastrar Nova Licitação</span>
+              </MagneticButton>
             </div>
           </div>
         ) : (
@@ -872,6 +898,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                             {/* Botão Acompanhar (Olho - Preenchimento Líquido Âmbar) */}
                             <button
                               type="button"
+                              data-liquid-custom="true"
                               onClick={() => onToggleAcompanhamento?.(lic.id)}
                               className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.acompanhamento
@@ -894,6 +921,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                             {/* Botão Agendar Alerta de Retorno do Pregoeiro (Preenchimento Líquido Âmbar) */}
                             <button
                               type="button"
+                              data-liquid-custom="true"
                               onClick={() => handleAbrirModalAviso(lic)}
                               className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.avisoData && !lic.avisoConcluido
@@ -922,6 +950,7 @@ export const HistoricoTab: React.FC<HistoricoTabProps> = ({
                             {/* Botão Concluída / Homologada (Check - Preenchimento Líquido Esmeralda) */}
                             <button
                               type="button"
+                              data-liquid-custom="true"
                               onClick={() => onToggleHomologada?.(lic.id)}
                               className={`relative overflow-hidden p-1.5 rounded-md border transition-all duration-300 cursor-pointer flex items-center justify-center active:scale-95 ${
                                 lic.homologada

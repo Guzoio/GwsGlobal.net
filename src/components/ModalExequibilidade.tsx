@@ -21,7 +21,14 @@ import {
   CheckSquare,
 } from 'lucide-react';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig } from '../types';
-import { formatarMoeda, formatarDataExtensoPtBr } from '../utils/numberToWordsPtBr';
+import {
+  formatarMoeda,
+  formatarDataExtensoPtBr,
+  parseMoedaBrasileira,
+  formatarNumeroInputPtBr,
+  parsePercentualPtBr,
+  formatarPercentualPtBr,
+} from '../utils/numberToWordsPtBr';
 import { LogoGwsGlobal } from './LogoGwsGlobal';
 import {
   ItemCalculoExequibilidade,
@@ -29,6 +36,7 @@ import {
   gerarExequibilidadePdf,
   baixarBlobExequibilidade,
 } from '../utils/exequibilidadePdf';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 interface ModalExequibilidadeProps {
   aberto: boolean;
@@ -75,7 +83,21 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
     >
   >({});
 
+  // Textos digitados para permitir digitação fluida com ponto e vírgula (ex: "1.250,50")
+  const [textosLocais, setTextosLocais] = useState<
+    Record<
+      number,
+      {
+        valor_ganho: string;
+        custo_fornecedor: string;
+        aliquota_imposto: string;
+        outros_custos: string;
+      }
+    >
+  >({});
+
   const [gerandoPdf, setGerandoPdf] = useState(false);
+  const { progresso: progressoDownloadPdf, executarComProgresso } = useLiquidDownloadProgress();
   const [previaUrl, setPreviaUrl] = useState<string | null>(null);
   const [abaVisualizacao, setAbaVisualizacao] = useState<'formulario' | 'previa'>('formulario');
   const [salvandoItem, setSalvandoItem] = useState<number | null>(null);
@@ -123,18 +145,31 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
   // Inicializa ou atualiza os custos locais sempre que a licitação ou itens mudarem
   useEffect(() => {
     const mapa: Record<number, any> = {};
+    const mapaTextos: Record<number, any> = {};
     itensGanhos.forEach(it => {
+      const valorGanho =
+        it.valor_ganho !== undefined && it.valor_ganho > 0
+          ? it.valor_ganho
+          : it.valor_unitario || 0;
+      const custoFornecedor = it.custo_fornecedor || 0;
+      const aliquotaImposto = it.aliquota_imposto !== undefined ? it.aliquota_imposto : 10;
+      const outrosCustos = it.outros_custos || 0;
+
       mapa[it.id] = {
-        valor_ganho:
-          it.valor_ganho !== undefined && it.valor_ganho > 0
-            ? it.valor_ganho
-            : it.valor_unitario || 0,
-        custo_fornecedor: it.custo_fornecedor || 0,
-        aliquota_imposto: it.aliquota_imposto !== undefined ? it.aliquota_imposto : 10,
-        outros_custos: it.outros_custos || 0,
+        valor_ganho: valorGanho,
+        custo_fornecedor: custoFornecedor,
+        aliquota_imposto: aliquotaImposto,
+        outros_custos: outrosCustos,
+      };
+      mapaTextos[it.id] = {
+        valor_ganho: valorGanho > 0 ? formatarNumeroInputPtBr(valorGanho) : '',
+        custo_fornecedor: custoFornecedor > 0 ? formatarNumeroInputPtBr(custoFornecedor) : '',
+        aliquota_imposto: formatarPercentualPtBr(aliquotaImposto),
+        outros_custos: outrosCustos > 0 ? formatarNumeroInputPtBr(outrosCustos) : '',
       };
     });
     setCustosLocais(mapa);
+    setTextosLocais(mapaTextos);
   }, [itensGanhos]);
 
   // Itens formatados e com todos os cálculos de exequibilidade derivados
@@ -208,13 +243,39 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
 
   if (!aberto) return null;
 
-  // Atualiza um campo de custo localmente
+  type CampoCustoKey = 'valor_ganho' | 'custo_fornecedor' | 'aliquota_imposto' | 'outros_custos';
+
+  const parseCampoCusto = (campo: CampoCustoKey, texto: string): number => {
+    if (campo === 'aliquota_imposto') {
+      const parsed = parsePercentualPtBr(texto);
+      return parsed !== undefined ? Math.min(100, Math.max(0, parsed)) : 0;
+    }
+    const parsed = parseMoedaBrasileira(texto);
+    return parsed !== undefined ? Math.max(0, parsed) : 0;
+  };
+
+  // Atualiza um campo de custo localmente mantendo texto livre para ponto e vírgula
   const handleChangeCusto = (
     itemId: number,
-    campo: 'valor_ganho' | 'custo_fornecedor' | 'aliquota_imposto' | 'outros_custos',
+    campo: CampoCustoKey,
     valorStr: string
   ) => {
-    const num = parseFloat(valorStr.replace(',', '.')) || 0;
+    const limpo = valorStr.replace(/[^\d.,]/g, '');
+    const num = parseCampoCusto(campo, limpo);
+
+    setTextosLocais(prev => ({
+      ...prev,
+      [itemId]: {
+        ...(prev[itemId] || {
+          valor_ganho: '',
+          custo_fornecedor: '',
+          aliquota_imposto: '10',
+          outros_custos: '',
+        }),
+        [campo]: limpo,
+      },
+    }));
+
     setCustosLocais(prev => ({
       ...prev,
       [itemId]: {
@@ -225,6 +286,77 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
           outros_custos: 0,
         }),
         [campo]: num,
+      },
+    }));
+  };
+
+  const handlePasteCusto = (
+    itemId: number,
+    campo: CampoCustoKey,
+    rawClipboard: string
+  ) => {
+    const num = parseCampoCusto(campo, rawClipboard);
+    const temNumeroValido =
+      campo === 'aliquota_imposto'
+        ? parsePercentualPtBr(rawClipboard) !== undefined
+        : parseMoedaBrasileira(rawClipboard) !== undefined;
+
+    const textoFormatado = temNumeroValido
+      ? campo === 'aliquota_imposto'
+        ? formatarPercentualPtBr(num)
+        : num > 0
+          ? formatarNumeroInputPtBr(num)
+          : ''
+      : rawClipboard.replace(/[^\d.,]/g, '');
+
+    setTextosLocais(prev => ({
+      ...prev,
+      [itemId]: {
+        ...(prev[itemId] || {
+          valor_ganho: '',
+          custo_fornecedor: '',
+          aliquota_imposto: '10',
+          outros_custos: '',
+        }),
+        [campo]: textoFormatado,
+      },
+    }));
+
+    setCustosLocais(prev => ({
+      ...prev,
+      [itemId]: {
+        ...(prev[itemId] || {
+          valor_ganho: 0,
+          custo_fornecedor: 0,
+          aliquota_imposto: 10,
+          outros_custos: 0,
+        }),
+        [campo]: num,
+      },
+    }));
+  };
+
+  const handleBlurCusto = (itemId: number, campo: CampoCustoKey) => {
+    const textoAtual = textosLocais[itemId]?.[campo] ?? '';
+    const num = parseCampoCusto(campo, textoAtual);
+
+    const textoFormatado =
+      campo === 'aliquota_imposto'
+        ? formatarPercentualPtBr(num)
+        : num > 0
+          ? formatarNumeroInputPtBr(num)
+          : '';
+
+    setTextosLocais(prev => ({
+      ...prev,
+      [itemId]: {
+        ...(prev[itemId] || {
+          valor_ganho: '',
+          custo_fornecedor: '',
+          aliquota_imposto: '10',
+          outros_custos: '',
+        }),
+        [campo]: textoFormatado,
       },
     }));
   };
@@ -271,8 +403,22 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
     }
     setGerandoPdf(true);
     try {
+      await executarDownloadPdf();
+    } catch (err: any) {
+      console.error('Erro ao gerar PDF de Exequibilidade:', err);
+      alert('Ocorreu um erro ao gerar o documento PDF de Exequibilidade.');
+    } finally {
+      setGerandoPdf(false);
+    }
+  };
+
+  const executarDownloadPdf = () =>
+    executarComProgresso(async definirProgresso => {
+      definirProgresso(22);
       const dadosDoc = obterDadosDocumento();
+      definirProgresso(50);
       const blob = await gerarExequibilidadePdf(dadosDoc, timbrado);
+      definirProgresso(88);
       const editalLimpo = (licAtual?.processo_pregao || 'Processo')
         .replace(/[^\w\d-]/g, '_')
         .slice(0, 30);
@@ -283,13 +429,7 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
       baixarBlobExequibilidade(blob, nomeArquivo);
       setMensagemStatus('PDF de Exequibilidade emitido e baixado com sucesso!');
       setTimeout(() => setMensagemStatus(null), 3500);
-    } catch (err: any) {
-      console.error('Erro ao gerar PDF de Exequibilidade:', err);
-      alert('Ocorreu um erro ao gerar o documento PDF de Exequibilidade.');
-    } finally {
-      setGerandoPdf(false);
-    }
-  };
+    });
 
   // Pré-visualizar PDF no navegador
   const handleGerarPrevia = async () => {
@@ -583,15 +723,14 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Atualizar
                   </button>
-                  <button
-                    type="button"
+                  <LiquidDownloadButton
                     onClick={handleBaixarPdf}
+                    progresso={progressoDownloadPdf}
                     disabled={gerandoPdf}
-                    className="px-4 py-1.5 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-slate-950" />
-                    <span>Baixar PDF</span>
-                  </button>
+                    label="BAIXAR PDF"
+                    className="py-1.5"
+                    icon="download"
+                  />
                 </div>
               </div>
 
@@ -1015,6 +1154,15 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                       aliquota_imposto: itCalc.aliquota_imposto,
                       outros_custos: itCalc.outros_custos,
                     };
+                    const t = textosLocais[itCalc.id] || {
+                      valor_ganho:
+                        c.valor_ganho > 0 ? formatarNumeroInputPtBr(c.valor_ganho) : '',
+                      custo_fornecedor:
+                        c.custo_fornecedor > 0 ? formatarNumeroInputPtBr(c.custo_fornecedor) : '',
+                      aliquota_imposto: formatarPercentualPtBr(c.aliquota_imposto),
+                      outros_custos:
+                        c.outros_custos > 0 ? formatarNumeroInputPtBr(c.outros_custos) : '',
+                    };
                     const ehPositivo = itCalc.lucroLiquidoTotal >= 0;
 
                     return (
@@ -1067,13 +1215,22 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                                   R$
                                 </span>
                                 <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={c.valor_ganho || ''}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={t.valor_ganho}
                                   onChange={e =>
                                     handleChangeCusto(itCalc.id, 'valor_ganho', e.target.value)
                                   }
+                                  onPaste={e => {
+                                    e.preventDefault();
+                                    handlePasteCusto(
+                                      itCalc.id,
+                                      'valor_ganho',
+                                      e.clipboardData.getData('text')
+                                    );
+                                  }}
+                                  onBlur={() => handleBlurCusto(itCalc.id, 'valor_ganho')}
+                                  placeholder="0,00"
                                   className="w-full pl-7 pr-2 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
                                   title="Preço arrematado unitário na licitação"
                                 />
@@ -1093,13 +1250,21 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                                   R$
                                 </span>
                                 <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={c.custo_fornecedor || ''}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={t.custo_fornecedor}
                                   onChange={e =>
                                     handleChangeCusto(itCalc.id, 'custo_fornecedor', e.target.value)
                                   }
+                                  onPaste={e => {
+                                    e.preventDefault();
+                                    handlePasteCusto(
+                                      itCalc.id,
+                                      'custo_fornecedor',
+                                      e.clipboardData.getData('text')
+                                    );
+                                  }}
+                                  onBlur={() => handleBlurCusto(itCalc.id, 'custo_fornecedor')}
                                   placeholder="0,00"
                                   className="w-full pl-7 pr-2 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
                                   title="Preço de aquisição no fornecedor"
@@ -1117,14 +1282,22 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                               </label>
                               <div className="relative">
                                 <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0"
-                                  max="100"
-                                  value={c.aliquota_imposto !== undefined ? c.aliquota_imposto : 10}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={t.aliquota_imposto}
                                   onChange={e =>
                                     handleChangeCusto(itCalc.id, 'aliquota_imposto', e.target.value)
                                   }
+                                  onPaste={e => {
+                                    e.preventDefault();
+                                    handlePasteCusto(
+                                      itCalc.id,
+                                      'aliquota_imposto',
+                                      e.clipboardData.getData('text')
+                                    );
+                                  }}
+                                  onBlur={() => handleBlurCusto(itCalc.id, 'aliquota_imposto')}
+                                  placeholder="10"
                                   className="w-full pl-2 pr-5 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
                                   title="Percentual de impostos sobre faturamento"
                                 />
@@ -1147,13 +1320,21 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
                                   R$
                                 </span>
                                 <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={c.outros_custos || ''}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={t.outros_custos}
                                   onChange={e =>
                                     handleChangeCusto(itCalc.id, 'outros_custos', e.target.value)
                                   }
+                                  onPaste={e => {
+                                    e.preventDefault();
+                                    handlePasteCusto(
+                                      itCalc.id,
+                                      'outros_custos',
+                                      e.clipboardData.getData('text')
+                                    );
+                                  }}
+                                  onBlur={() => handleBlurCusto(itCalc.id, 'outros_custos')}
                                   placeholder="0,00"
                                   className="w-full pl-7 pr-2 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
                                   title="Custos adicionais com frete, logística e embalagem"
@@ -1271,24 +1452,14 @@ export const ModalExequibilidade: React.FC<ModalExequibilidadeProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
+            <LiquidDownloadButton
               onClick={handleBaixarPdf}
+              progresso={progressoDownloadPdf}
               disabled={itensCalculados.length === 0 || gerandoPdf}
-              className="px-5 py-2 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-md transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50 uppercase tracking-wider"
-            >
-              {gerandoPdf ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                  Gerando Documento...
-                </>
-              ) : (
-                <>
-                  <Download className="w-4 h-4 text-slate-950" />
-                  Baixar PDF de Exequibilidade ({itensCalculados.length})
-                </>
-              )}
-            </button>
+              label={`Baixar PDF de Exequibilidade (${itensCalculados.length})`}
+              className="px-5"
+              icon="download"
+            />
           </div>
         </div>
       </div>

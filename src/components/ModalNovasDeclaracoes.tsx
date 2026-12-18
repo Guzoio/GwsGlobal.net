@@ -38,6 +38,7 @@ import {
   formatarDataPorExtensoPt,
 } from '../utils/novasDeclaracoesPdf';
 import { LogoGwsGlobal } from './LogoGwsGlobal';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 interface ModalNovasDeclaracoesProps {
   aberto: boolean;
@@ -216,6 +217,7 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
   const [textoEditado, setTextoEditado] = useState<string>('');
   const [modoEdicaoLivre, setModoEdicaoLivre] = useState<boolean>(false);
   const [gerandoPdf, setGerandoPdf] = useState<boolean>(false);
+  const { progresso: progressoPdf, executarComProgresso } = useLiquidDownloadProgress();
   const [copiado, setCopiado] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -567,13 +569,17 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
     try {
       setGerandoPdf(true);
       setFeedback('Gerando documento em alta definição...');
-      const blob = await gerarNovaDeclaracaoPdf(dadosDeclaracao, timbrado);
-      const sanitizado = configAtiva.nomeMenu.toLowerCase().replace(/[^a-z0-9]/g, '_');
-      const editalSanit = processoEdital ? `_${processoEdital.replace(/[^a-z0-9]/gi, '_')}` : '';
-      const nomeArquivo = `${sanitizado}${editalSanit}_GWS_GLOBAL.pdf`;
-      baixarBlobDeclaracao(blob, nomeArquivo);
-      setFeedback('PDF gerado e baixado com sucesso!');
-      setTimeout(() => setFeedback(null), 3000);
+      await executarComProgresso(async definirProgresso => {
+        definirProgresso(25);
+        const blob = await gerarNovaDeclaracaoPdf(dadosDeclaracao, timbrado);
+        definirProgresso(90);
+        const sanitizado = configAtiva.nomeMenu.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const editalSanit = processoEdital ? `_${processoEdital.replace(/[^a-z0-9]/gi, '_')}` : '';
+        const nomeArquivo = `${sanitizado}${editalSanit}_GWS_GLOBAL.pdf`;
+        baixarBlobDeclaracao(blob, nomeArquivo);
+        setFeedback('PDF gerado e baixado com sucesso!');
+        setTimeout(() => setFeedback(null), 3000);
+      });
     } catch (err) {
       console.error('Erro ao gerar PDF da declaração:', err);
       setFeedback('Erro ao gerar PDF. Verifique os dados e tente novamente.');
@@ -1397,15 +1403,13 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
 
             {/* Ações Rápidas na coluna lateral */}
             <div className="flex flex-col gap-2 pt-2">
-              <button
-                type="button"
+              <LiquidDownloadButton
                 onClick={handleBaixarPdf}
+                progresso={progressoPdf}
                 disabled={gerandoPdf}
-                className="w-full py-2.5 px-4 rounded-md bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <FileDown className="w-4 h-4" />
-                <span>{gerandoPdf ? 'Gerando Documento...' : 'Gerar e Baixar PDF Oficial'}</span>
-              </button>
+                label="Gerar e Baixar PDF Oficial"
+                className="w-full py-2.5"
+              />
 
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -2070,17 +2074,15 @@ export const ModalNovasDeclaracoes: React.FC<ModalNovasDeclaracoesProps> = ({
                 >
                   Cancelar
                 </button>
-                <button
-                  type="button"
+                <LiquidDownloadButton
                   onClick={async () => {
                     setCamposFaltantesModal(null);
                     await executarDownloadPdf();
                   }}
-                  className="px-4 py-2 rounded-md bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                  <span>Confirmar e Baixar PDF</span>
-                </button>
+                  progresso={progressoPdf}
+                  disabled={gerandoPdf}
+                  label="Confirmar e Baixar PDF"
+                />
               </div>
             </div>
           </div>

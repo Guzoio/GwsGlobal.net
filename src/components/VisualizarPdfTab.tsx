@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { FileDown, FileText, Building2, Printer, Sliders, Calendar, Clock, ShieldCheck, MapPin, Image as ImageIcon, FolderOpen, PlusCircle } from 'lucide-react';
+import { FileText, Building2, Printer, Sliders, Calendar, Clock, ShieldCheck, MapPin, Image as ImageIcon, FolderOpen, PlusCircle } from 'lucide-react';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig } from '../types';
 import { formatarMoeda, valorPorExtensoPtBr, formatarDataExtensoPtBr, converterParaFormatoInputDate } from '../utils/numberToWordsPtBr';
 import { TIMBRADO_PADRAO } from '../utils/storage';
 import { extrairBlocosDescricaoFormatada } from '../utils/sanitizarDescricao';
+import { LiquidDownloadButton } from './LiquidButtons';
 
 interface VisualizarPdfTabProps {
   licitacao: Licitacao | undefined;
@@ -13,6 +14,7 @@ interface VisualizarPdfTabProps {
   itens: ItemLicitacao[];
   timbrado: PapelTimbradoConfig;
   onGerarPdf: () => void;
+  progressoPdf?: number | null;
   onIrParaTimbrado: () => void;
   onSalvarConfig?: (config: PapelTimbradoConfig) => void;
   onAtualizarDataProposta?: (licId: number, novaData: string) => void;
@@ -27,6 +29,7 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
   itens,
   timbrado,
   onGerarPdf,
+  progressoPdf = null,
   onIrParaTimbrado,
   onSalvarConfig,
   onAtualizarDataProposta,
@@ -282,13 +285,13 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
                 <Sliders className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                 Configurar Timbrado
               </button>
-              <button
+              <LiquidDownloadButton
                 onClick={onGerarPdf}
-                className="px-4 py-2.5 sm:py-2 bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <FileDown className="w-4 h-4 text-amber-400" />
-                GERAR E BAIXAR DOCUMENTO EM PDF
-              </button>
+                progresso={progressoPdf}
+                label="BAIXAR PDF"
+                className="py-2.5 sm:py-2"
+                title="Gerar e baixar proposta comercial em PDF"
+              />
             </div>
           </div>
 

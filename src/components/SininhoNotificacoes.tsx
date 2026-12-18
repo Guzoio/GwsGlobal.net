@@ -10,6 +10,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { AlertaCobranca } from '../types';
+import { LiquidButtonFill } from './LiquidButtons';
 
 interface SininhoNotificacoesProps {
   alertas: AlertaCobranca[];
@@ -68,13 +69,14 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
       {/* Botão do Sininho */}
       <button
         type="button"
+        data-liquid-custom="true"
         onClick={() => setAberto(prev => !prev)}
-        className={`relative p-2.5 rounded-md border transition-colors cursor-pointer flex items-center justify-center ${
+        className={`group relative p-2.5 rounded-md border transition-colors cursor-pointer flex items-center justify-center active:scale-95 ${
           aberto
             ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-300'
             : totalAlertas > 0
-            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/70'
-            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200'
+            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400'
+            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
         }`}
         title={
           totalAlertas > 0
@@ -82,7 +84,16 @@ export const SininhoNotificacoes: React.FC<SininhoNotificacoesProps> = ({
             : 'Notificações (Nenhum alerta pendente)'
         }
       >
-        <Bell className="w-4 h-4" />
+        <LiquidButtonFill
+          ativo={aberto}
+          hoverFill
+          fillClass={
+            totalAlertas > 0 && !aberto
+              ? 'bg-rose-100 dark:bg-rose-600/35'
+              : 'bg-blue-100 dark:bg-blue-600/35'
+          }
+        />
+        <Bell className="relative z-10 w-4 h-4" />
 
         {/* Contador de Notificações */}
         {totalAlertas > 0 && (

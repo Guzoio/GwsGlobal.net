@@ -340,3 +340,69 @@ html.dark select option.gws-resp-option {
   background-color: #0b1120;
   color: var(--resp-text-dark, #f8fafc);
 }
+
+/* ========================================================================= */
+/* PADRÃO GLOBAL DE BOTÕES LÍQUIDOS (mesma configuração dos botões Acomp.)  */
+/* ========================================================================= */
+button:not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid) {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease;
+}
+
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid):active {
+  transform: scale(0.97);
+}
+
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 1rem 1rem 0 0;
+  transform: translateY(105%);
+  background: rgba(15, 44, 89, 0.1);
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
+}
+
+html.dark button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid)::before {
+  background: rgba(59, 130, 246, 0.2);
+}
+
+/* Botões sólidos coloridos mantêm líquido luminoso discreto sem prejudicar contraste */
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid):is(
+  [class*="bg-[#0F2C59]"],
+  [class*="bg-[#0A1D37]"],
+  [class*="bg-blue-600"],
+  [class*="bg-emerald-600"],
+  [class*="bg-rose-600"],
+  [class*="bg-amber-600"],
+  [class*="bg-indigo-600"],
+  [class*="bg-teal-600"]
+)::before {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid):hover::before,
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid):active::before,
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid)[aria-pressed="true"]::before,
+button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid)[aria-selected="true"]::before {
+  transform: translateY(0%);
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):not(.absolute):not(.fixed):not([data-liquid-custom="true"]):not([role="switch"]):not(.no-liquid)::before {
+    transition: none;
+  }
+}
+

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Code2, Copy, Check, Download, Terminal, BookOpen, Layers, FileDown } from 'lucide-react';
+import { Code2, Copy, Check, Terminal } from 'lucide-react';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 const PYTHON_CODE = `"""
 ================================================================================
@@ -280,6 +281,7 @@ def gerar_documento_pdf(licitacao: sqlite3.Row, itens: List[sqlite3.Row], config
 
 export const CodigoPythonTab: React.FC = () => {
   const [copiado, setCopiado] = useState(false);
+  const { progresso: progressoDownload, executarComProgresso } = useLiquidDownloadProgress();
 
   const handleCopiar = () => {
     navigator.clipboard.writeText(PYTHON_CODE);
@@ -288,15 +290,19 @@ export const CodigoPythonTab: React.FC = () => {
   };
 
   const handleBaixarScript = () => {
-    const blob = new Blob([PYTHON_CODE], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'app.py';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    void executarComProgresso(async definirProgresso => {
+      definirProgresso(35);
+      const blob = new Blob([PYTHON_CODE], { type: 'text/plain;charset=utf-8' });
+      definirProgresso(80);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'app.py';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
   };
 
   return (
@@ -322,13 +328,12 @@ export const CodigoPythonTab: React.FC = () => {
               {copiado ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
               {copiado ? 'Copiado!' : 'Copiar Código'}
             </button>
-            <button
+            <LiquidDownloadButton
               onClick={handleBaixarScript}
-              className="px-3.5 py-2 bg-[#0F2C59] hover:bg-[#163c78] text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-amber-400" />
-              Baixar app.py
-            </button>
+              progresso={progressoDownload}
+              label="Baixar app.py"
+              icon="download"
+            />
           </div>
         </div>
 

@@ -5,7 +5,6 @@ import {
   Upload,
   Image as ImageIcon,
   Trash2,
-  FileDown,
   Check,
   AlertCircle,
   AlertTriangle,
@@ -31,6 +30,7 @@ import {
   Percent,
   ClipboardPaste,
   MapPin,
+  Scale,
 } from 'lucide-react';
 import { Licitacao, ItemLicitacao } from '../types';
 import {
@@ -46,36 +46,7 @@ import { ModalLucroItem } from './ModalLucroItem';
 import { EditorDescricaoTecnica } from './EditorDescricaoTecnica';
 import { ESTADOS_BRASIL_OPCOES, detectarEstado } from '../utils/geoBrasil';
 import { DadosCalculadoraEnviar } from './CalculadoraOfertaDrawer';
-
-const PROGRESSO_LIQUIDO_CLASSES = [
-  'translate-y-full rounded-t-2xl',
-  'translate-y-[95%] rounded-t-2xl',
-  'translate-y-[90%] rounded-t-2xl',
-  'translate-y-[85%] rounded-t-2xl',
-  'translate-y-[80%] rounded-t-2xl',
-  'translate-y-[75%] rounded-t-xl',
-  'translate-y-[70%] rounded-t-xl',
-  'translate-y-[65%] rounded-t-xl',
-  'translate-y-[60%] rounded-t-xl',
-  'translate-y-[55%] rounded-t-xl',
-  'translate-y-[50%] rounded-t-xl',
-  'translate-y-[45%] rounded-t-xl',
-  'translate-y-[40%] rounded-t-xl',
-  'translate-y-[35%] rounded-t-xl',
-  'translate-y-[30%] rounded-t-xl',
-  'translate-y-[25%] rounded-t-lg',
-  'translate-y-[20%] rounded-t-lg',
-  'translate-y-[15%] rounded-t-lg',
-  'translate-y-[10%] rounded-t-md',
-  'translate-y-[5%] rounded-t-sm',
-  'translate-y-0 rounded-none',
-] as const;
-
-function obterClasseLiquidProgresso(progresso: number): string {
-  const clamped = Math.max(0, Math.min(100, progresso));
-  const idx = Math.min(PROGRESSO_LIQUIDO_CLASSES.length - 1, Math.round(clamped / 5));
-  return PROGRESSO_LIQUIDO_CLASSES[idx];
-}
+import { LiquidButtonFill, LiquidDownloadButton } from './LiquidButtons';
 
 interface MontarPropostaTabProps {
   licitacoes: Licitacao[];
@@ -90,6 +61,7 @@ interface MontarPropostaTabProps {
   onAtualizarDataProposta?: (licId: number, novaData: string) => void;
   onGerarPdf: () => void;
   progressoPdf?: number | null;
+  onAbrirExequibilidade?: (licitacao: Licitacao) => void;
   onForcarSalvarProposta?: (licId: number) => Promise<boolean>;
   onAtualizarUfLicitacao?: (licId: number, novaUf: string) => void;
   calculadoraFixaAberta?: boolean;
@@ -110,6 +82,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   onAtualizarDataProposta,
   onGerarPdf,
   progressoPdf = null,
+  onAbrirExequibilidade,
   onForcarSalvarProposta,
   onAtualizarUfLicitacao,
   calculadoraFixaAberta = false,
@@ -1510,58 +1483,34 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
+          <div className="flex flex-wrap items-center gap-2">
+            {onAbrirExequibilidade && licitacaoAtual && (
+              <button
+                type="button"
+                data-liquid-custom="true"
+                onClick={() => onAbrirExequibilidade(licitacaoAtual)}
+                className="group relative overflow-hidden px-3.5 py-2 text-xs font-bold rounded-md border border-teal-300 dark:border-teal-700 bg-teal-50/60 dark:bg-slate-900 text-teal-900 dark:text-teal-200 transition-colors duration-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95"
+                title="Abrir Planilha e PDF de Exequibilidade desta licitação"
+              >
+                <LiquidButtonFill
+                  hoverFill
+                  fillClass="bg-teal-100 dark:bg-teal-600/35"
+                />
+                <Scale className="relative z-10 w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span className="relative z-10 uppercase tracking-wider">Exequibilidade</span>
+              </button>
+            )}
+            <LiquidDownloadButton
               onClick={onGerarPdf}
-              disabled={nenhumEstaSelecionado || progressoPdf !== null}
-              className={`relative overflow-hidden min-w-[138px] justify-center px-4 py-2 text-xs font-bold rounded-md transition-colors duration-200 flex items-center gap-1.5 uppercase tracking-wider border ${
-                progressoPdf !== null
-                  ? `cursor-wait bg-amber-100 dark:bg-slate-800 border-amber-400 dark:border-amber-500/70 ${
-                      progressoPdf >= 55 ? 'text-slate-950' : 'text-slate-950 dark:text-amber-200'
-                    }`
-                  : 'cursor-pointer bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-400 disabled:opacity-50'
-              }`}
+              progresso={progressoPdf}
+              disabled={nenhumEstaSelecionado}
+              label="BAIXAR PDF"
               title={
                 nenhumEstaSelecionado
                   ? 'Marque ao menos um item no quadrinho para baixar o PDF'
-                  : progressoPdf !== null
-                  ? `Gerando e baixando PDF (${progressoPdf}%)`
                   : `Baixar PDF com os ${itensSelecionados.length} itens marcados`
               }
-            >
-              {progressoPdf !== null && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
-                >
-                  <span
-                    className={`absolute inset-0 transition-all duration-300 ease-out ${
-                      progressoPdf >= 100
-                        ? 'bg-emerald-400 dark:bg-emerald-400'
-                        : 'bg-amber-400 dark:bg-amber-400'
-                    } ${obterClasseLiquidProgresso(progressoPdf)}`}
-                  />
-                </span>
-              )}
-              <span className="relative z-10 flex items-center gap-1.5">
-                {progressoPdf === null ? (
-                  <>
-                    <FileDown className="w-3.5 h-3.5 shrink-0" />
-                    <span>BAIXAR PDF</span>
-                  </>
-                ) : progressoPdf >= 100 ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>BAIXADO!</span>
-                  </>
-                ) : (
-                  <>
-                    <FileDown className="w-3.5 h-3.5 shrink-0 animate-bounce" />
-                    <span>BAIXANDO {progressoPdf}%</span>
-                  </>
-                )}
-              </span>
-            </button>
+            />
           </div>
         </div>
 

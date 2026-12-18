@@ -36,6 +36,7 @@ import {
   baixarBlobPdfBytes,
   AssinaturaItemConfig,
 } from '../utils/pdfSigner';
+import { LiquidDownloadButton, useLiquidDownloadProgress } from './LiquidButtons';
 
 // Importa PDF.js dinamicamente para renderização visual do canvas
 import * as pdfjsLib from 'pdfjs-dist';
@@ -64,6 +65,7 @@ export const ModalAssinadorDocumentos: React.FC<ModalAssinadorDocumentosProps> =
   const [paginaAtual, setPaginaAtual] = useState<number>(1);
   const [carregandoPdf, setCarregandoPdf] = useState<boolean>(false);
   const [gerandoAssinatura, setGerandoAssinatura] = useState<boolean>(false);
+  const { progresso: progressoPdf, executarComProgresso } = useLiquidDownloadProgress();
   const [erroMsg, setErroMsg] = useState<string | null>(null);
   const [sucessoMsg, setSucessoMsg] = useState<string | null>(null);
 
@@ -304,55 +306,57 @@ export const ModalAssinadorDocumentos: React.FC<ModalAssinadorDocumentosProps> =
     setSucessoMsg(null);
 
     try {
-      // Sempre obtém buffer novo e intacto diretamente do arquivo File original
-      let bytesParaAssinar: Uint8Array;
-      if (arquivoPdf) {
-        const freshBuffer = await arquivoPdf.arrayBuffer();
-        bytesParaAssinar = new Uint8Array(freshBuffer);
-      } else if (pdfBytes && pdfBytes.byteLength > 0) {
-        bytesParaAssinar = new Uint8Array(pdfBytes.buffer.slice(0));
-      } else {
-        setErroMsg('Erro ao ler bytes do documento. Por favor, recarregue o arquivo PDF.');
-        setGerandoAssinatura(false);
-        return;
-      }
+      await executarComProgresso(async definirProgresso => {
+        definirProgresso(18);
+        // Sempre obtém buffer novo e intacto diretamente do arquivo File original
+        let bytesParaAssinar: Uint8Array;
+        if (arquivoPdf) {
+          const freshBuffer = await arquivoPdf.arrayBuffer();
+          bytesParaAssinar = new Uint8Array(freshBuffer);
+        } else if (pdfBytes && pdfBytes.byteLength > 0) {
+          bytesParaAssinar = new Uint8Array(pdfBytes.buffer.slice(0));
+        } else {
+          throw new Error('Erro ao ler bytes do documento. Por favor, recarregue o arquivo PDF.');
+        }
 
-      if (!bytesParaAssinar || bytesParaAssinar.byteLength === 0) {
-        setErroMsg('O arquivo PDF está vazio (0 bytes). Selecione o documento novamente.');
-        setGerandoAssinatura(false);
-        return;
-      }
+        if (!bytesParaAssinar || bytesParaAssinar.byteLength === 0) {
+          throw new Error('O arquivo PDF está vazio (0 bytes). Selecione o documento novamente.');
+        }
 
-      const configItem: AssinaturaItemConfig = {
-        imagemBase64: assinaturaAtiva.imagemBase64,
-        nome: assinaturaAtiva.nome,
-        cpf: assinaturaAtiva.cpf,
-        cargo: assinaturaAtiva.cargo,
-        empresa: timbrado.razaoSocial || timbrado.nomeEmpresa,
-        cnpj: timbrado.cnpj,
-        incluirLinha,
-        incluirDadosTexto,
-        incluirCarimboDigital,
-        dataHoraCarimbo: new Date().toLocaleString('pt-BR'),
-        cidadeUf: timbrado.cidadeEmissao || 'Timóteo - MG',
-      };
+        definirProgresso(42);
+        const configItem: AssinaturaItemConfig = {
+          imagemBase64: assinaturaAtiva.imagemBase64,
+          nome: assinaturaAtiva.nome,
+          cpf: assinaturaAtiva.cpf,
+          cargo: assinaturaAtiva.cargo,
+          empresa: timbrado.razaoSocial || timbrado.nomeEmpresa,
+          cnpj: timbrado.cnpj,
+          incluirLinha,
+          incluirDadosTexto,
+          incluirCarimboDigital,
+          dataHoraCarimbo: new Date().toLocaleString('pt-BR'),
+          cidadeUf: timbrado.cidadeEmissao || 'Timóteo - MG',
+        };
 
-      const pdfAssinadoBytes = await assinarPdf({
-        pdfBytes: bytesParaAssinar,
-        paginaAlvo: paginaAtual,
-        posicaoXPercent,
-        posicaoYPercent,
-        larguraPercent,
-        assinatura: configItem,
-        aplicarRubricaDemaisPaginas,
-        posicaoRubrica,
-        rubricaImagemBase64: assinaturaAtiva.imagemBase64,
+        definirProgresso(65);
+        const pdfAssinadoBytes = await assinarPdf({
+          pdfBytes: bytesParaAssinar,
+          paginaAlvo: paginaAtual,
+          posicaoXPercent,
+          posicaoYPercent,
+          larguraPercent,
+          assinatura: configItem,
+          aplicarRubricaDemaisPaginas,
+          posicaoRubrica,
+          rubricaImagemBase64: assinaturaAtiva.imagemBase64,
+        });
+
+        definirProgresso(92);
+        // Dispara download
+        baixarBlobPdfBytes(pdfAssinadoBytes, arquivoPdf.name);
+
+        setSucessoMsg(`Documento "${arquivoPdf.name}" assinado e baixado com sucesso!`);
       });
-
-      // Dispara download
-      baixarBlobPdfBytes(pdfAssinadoBytes, arquivoPdf.name);
-
-      setSucessoMsg(`Documento "${arquivoPdf.name}" assinado e baixado com sucesso!`);
     } catch (err: any) {
       console.error('Erro ao assinar PDF:', err);
       setErroMsg(err.message || 'Falha ao processar assinatura no documento.');
@@ -996,24 +1000,15 @@ export const ModalAssinadorDocumentos: React.FC<ModalAssinadorDocumentosProps> =
 
                 {/* Botão de Ação Principal: Gerar e Baixar PDF Assinado */}
                 <div className="pt-2">
-                  <button
-                    type="button"
+                  <LiquidDownloadButton
                     onClick={handleAssinarEDownload}
+                    progresso={progressoPdf}
                     disabled={gerandoAssinatura}
-                    className="w-full py-3 px-4 rounded-md bg-[#0F2C59] hover:bg-[#163C78] dark:bg-blue-600 dark:hover:bg-blue-500 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {gerandoAssinatura ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Processando Documento...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-4 h-4" />
-                        <span>Gerar & Baixar PDF Assinado</span>
-                      </>
-                    )}
-                  </button>
+                    label="Gerar & Baixar PDF Assinado"
+                    loadingLabel="ASSINANDO"
+                    className="w-full py-3"
+                    icon="download"
+                  />
                   <p className="text-[10px] text-center text-slate-400 mt-2">
                     A assinatura é carimbada na <strong>página {paginaAtual}</strong> exatamente nas coordenadas selecionadas.
                   </p>

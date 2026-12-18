@@ -27,8 +27,8 @@ import {
   AlertCircle,
   Landmark,
 } from 'lucide-react';
-import { PalavraDoDiaCard } from './PalavraDoDiaCard';
 import { TipoNovaDeclaracao } from '../utils/novasDeclaracoesPdf';
+import { PixelWorldTheater } from './PixelWorldTheater';
 
 interface SidebarProps {
   abaAtiva: string;
@@ -40,7 +40,6 @@ interface SidebarProps {
   totalAlertasPregoeiro?: number;
   onAbrirDeclaracao?: () => void;
   onAbrirNovaDeclaracao?: (tipo: TipoNovaDeclaracao) => void;
-  onAbrirExequibilidade?: () => void;
   onAbrirAssinador?: () => void;
   onAbrirSeguranca?: () => void;
   onAbrirResponsaveis?: () => void;
@@ -62,7 +61,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   totalAlertasPregoeiro = 0,
   onAbrirDeclaracao,
   onAbrirNovaDeclaracao,
-  onAbrirExequibilidade,
   onAbrirAssinador,
   onAbrirSeguranca,
   onAbrirResponsaveis,
@@ -174,7 +172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         } ${abertaDesktop ? 'md:flex' : 'md:hidden'}`}
       >
         {/* Conteúdo rolável do painel */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 flex flex-col">
+        <div className="flex-1 overflow-y-auto px-3.5 pt-3.5 pb-2 sm:px-4 sm:pt-4 sm:pb-2 flex flex-col">
           <div className="space-y-4">
             {/* Header mobile com botão de fechar */}
             <div className="flex md:hidden items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -574,18 +572,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onAbrirExequibilidade?.();
-                        onFecharMobile();
-                      }}
-                      className="w-full group flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer text-left"
-                    >
-                      <Scale className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                      <span className="truncate font-medium">Exequibilidade</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
                         onAbrirAssinador?.();
                         onFecharMobile();
                       }}
@@ -709,10 +695,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Card Palavra Bíblica do Dia & Reflexão Diária (posicionado lá embaixo, rente ao rodapé do Sistema Online) */}
-          <div className="mt-auto pt-4 pb-1">
-            <PalavraDoDiaCard />
-          </div>
+          <PixelWorldTheater />
         </div>
 
         {/* Rodapé da Sidebar estilo GWS SaaS Flat */}

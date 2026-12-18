@@ -1653,17 +1653,6 @@ export default function App() {
             setModalNovasDeclaracoesAberto(true);
             setSidebarMobileAberta(false);
           }}
-          onAbrirExequibilidade={() => {
-            const lic =
-              licitacoes.find(l => Number(l.id) === Number(licitacaoSelecionadaId)) ||
-              licitacoes.find(l => itens.some(i => Number(i.licitacao_id) === Number(l.id) && i.selecionado === true)) ||
-              licitacoes.find(l => itens.some(i => Number(i.licitacao_id) === Number(l.id))) ||
-              licitacoes[0] ||
-              null;
-            setLicitacaoParaExequibilidade(lic);
-            setModalExequibilidadeAberto(true);
-            setSidebarMobileAberta(false);
-          }}
           onAbrirAssinador={() => {
             setModalAssinadorAberto(true);
             setSidebarMobileAberta(false);
@@ -1807,6 +1796,10 @@ export default function App() {
             onAtualizarDataProposta={handleAtualizarDataProposta}
             onGerarPdf={handleGerarPdf}
             progressoPdf={progressoPdf}
+            onAbrirExequibilidade={(lic) => {
+              setLicitacaoParaExequibilidade(lic);
+              setModalExequibilidadeAberto(true);
+            }}
             onForcarSalvarProposta={handleForcarSalvarProposta}
             onAtualizarUfLicitacao={handleAtualizarUfLicitacao}
             calculadoraFixaAberta={abaAtiva === 'montar' && !calculadoraMinimizada}
@@ -1824,6 +1817,7 @@ export default function App() {
             itens={itens}
             timbrado={timbradoConfig}
             onGerarPdf={handleGerarPdf}
+            progressoPdf={progressoPdf}
             onIrParaTimbrado={() => navegarPara('timbrado')}
             onSalvarConfig={handleSalvarTimbrado}
             onAtualizarDataProposta={handleAtualizarDataProposta}

@@ -249,6 +249,83 @@ export function formatarNumeroPtBr(valor: number | undefined | null): string {
 }
 
 /**
+ * Formata um número para campos de entrada preservando até 4 casas decimais se houver,
+ * mantendo pelo menos 2 casas decimais (ex: 2530.5 -> "2.530,50", 12.345 -> "12,345").
+ */
+export function formatarNumeroInputPtBr(
+  valor: number | undefined | null,
+  maxDecimals = 4
+): string {
+  if (valor === undefined || valor === null || isNaN(valor)) return '';
+  return valor.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
+/**
+ * Converte texto de percentual aceitando vírgula ou ponto (ex: "10,5", "10.5", "3.125").
+ */
+export function parsePercentualPtBr(valor: string | number | undefined | null): number | undefined {
+  if (valor === undefined || valor === null) return undefined;
+  if (typeof valor === 'number') {
+    return isNaN(valor) ? undefined : valor;
+  }
+  const limpo = String(valor).trim().replace(/[^\d.,]/g, '');
+  if (!limpo) return undefined;
+
+  if (limpo.includes('.') && limpo.includes(',')) {
+    const ultimoPonto = limpo.lastIndexOf('.');
+    const ultimaVirgula = limpo.lastIndexOf(',');
+    const normalizado =
+      ultimaVirgula > ultimoPonto
+        ? limpo.replace(/\./g, '').replace(',', '.')
+        : limpo.replace(/,/g, '');
+    const num = parseFloat(normalizado);
+    return !isNaN(num) ? num : undefined;
+  }
+
+  if (limpo.includes(',')) {
+    const partes = limpo.split(',');
+    if (partes.length > 2) {
+      const ultima = partes[partes.length - 1];
+      const inteira = partes.slice(0, -1).join('');
+      const num = parseFloat(`${inteira}.${ultima}`);
+      return !isNaN(num) ? num : undefined;
+    }
+    const num = parseFloat(limpo.replace(',', '.'));
+    return !isNaN(num) ? num : undefined;
+  }
+
+  if (limpo.includes('.')) {
+    const partes = limpo.split('.');
+    if (partes.length > 2) {
+      const ultima = partes[partes.length - 1];
+      const inteira = partes.slice(0, -1).join('');
+      const num = parseFloat(`${inteira}.${ultima}`);
+      return !isNaN(num) ? num : undefined;
+    }
+    const num = parseFloat(limpo);
+    return !isNaN(num) ? num : undefined;
+  }
+
+  const num = parseFloat(limpo);
+  return !isNaN(num) ? num : undefined;
+}
+
+/**
+ * Formata percentual para input com vírgula decimal sem zeros desnecessários (ex: 10 -> "10", 10.5 -> "10,5").
+ */
+export function formatarPercentualPtBr(valor: number | undefined | null): string {
+  if (valor === undefined || valor === null || isNaN(valor)) return '';
+  return valor.toLocaleString('pt-BR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+    useGrouping: false,
+  });
+}
+
+/**
  * Converte data_cadastro (DD/MM/AAAA ou AAAA-MM-DD) para timestamp em milissegundos
  * para ordenação precisa de datas mais recentes para as mais antigas.
  */
