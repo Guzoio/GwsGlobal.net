@@ -388,3 +388,63 @@ export interface SiconfiEnteDetalhes {
     dataStatus?: string;
   }>;
 }
+
+// ====================================================================
+// MÓDULO QUADROS TRELLO (POR RESPONSÁVEL / PESSOA CADASTRADA)
+// ====================================================================
+export type TrelloCorId =
+  | 'padrao'
+  | 'azul'
+  | 'verde'
+  | 'amarelo'
+  | 'laranja'
+  | 'vermelho'
+  | 'roxo'
+  | 'rosa'
+  | 'petroleo'
+  | 'grafite';
+
+export interface TrelloEtiqueta {
+  id: string;
+  texto: string;
+  cor: Exclude<TrelloCorId, 'padrao'>;
+}
+
+export interface TrelloAnexoMeta {
+  id: string;
+  nome: string;
+  tipo: string;
+  tamanho: number;
+  criadoEm: string;
+}
+
+export interface TrelloAnexoDoc extends TrelloAnexoMeta {
+  cartaoId: string;
+  dataUrl: string;
+}
+
+export interface TrelloQuadro {
+  id: string;
+  responsavel: string;
+  responsavelKey: string;
+  titulo: string;
+  ordem: number;
+  cor?: TrelloCorId;
+  updatedAt?: string;
+}
+
+export interface TrelloCartao {
+  id: string;
+  quadroId: string;
+  responsavel: string;
+  responsavelKey: string;
+  titulo: string;
+  descricao?: string;
+  cor?: TrelloCorId;
+  etiquetas: TrelloEtiqueta[];
+  anexos: TrelloAnexoMeta[];
+  dataLimite?: string;
+  ordem: number;
+  updatedAt?: string;
+}
+

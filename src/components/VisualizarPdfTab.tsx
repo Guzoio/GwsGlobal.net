@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { FileText, Building2, Printer, Sliders, Calendar, Clock, ShieldCheck, MapPin, Image as ImageIcon, FolderOpen, PlusCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { FileText, Building2, Printer, Sliders, Calendar, Clock, ShieldCheck, MapPin, Image as ImageIcon, FolderOpen, PlusCircle, ChevronDown, Check, Search } from 'lucide-react';
 import { Licitacao, ItemLicitacao, PapelTimbradoConfig } from '../types';
 import { formatarMoeda, valorPorExtensoPtBr, formatarDataExtensoPtBr, converterParaFormatoInputDate } from '../utils/numberToWordsPtBr';
 import { TIMBRADO_PADRAO } from '../utils/storage';
@@ -44,6 +44,10 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
     timbrado.cidadeEmissao || 'Timóteo - MG'
   );
 
+  const [menuLicitacoesAberto, setMenuLicitacoesAberto] = useState(false);
+  const [buscaLicitacao, setBuscaLicitacao] = useState('');
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (licitacao) {
       setDataEmissaoLocal(
@@ -53,6 +57,35 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
       );
     }
   }, [licitacao?.id, licitacao?.data_proposta, licitacao?.data_cadastro, timbrado.dataEmissao]);
+
+  useEffect(() => {
+    if (!menuLicitacoesAberto) return;
+
+    const handleClickFora = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setMenuLicitacoesAberto(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuLicitacoesAberto(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickFora);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickFora);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [menuLicitacoesAberto]);
+
+  const licitacoesFiltradas = licitacoes.filter(lic => {
+    const termo = buscaLicitacao.trim().toLowerCase();
+    if (!termo) return true;
+    const texto = `${lic.id} ${lic.processo_pregao} ${lic.orgao} ${lic.modalidade} ${lic.responsavel || ''}`.toLowerCase();
+    return texto.includes(termo);
+  });
 
   const itensDaLic = licitacao
     ? itens.filter(i => Number(i.licitacao_id) === Number(licitacao.id) && i.selecionado !== false).sort((a, b) => a.num_item - b.num_item)
@@ -188,24 +221,129 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
           </div>
         ) : (
           <div className="space-y-3">
-            <div>
+            <div ref={dropdownRef} className="relative">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 uppercase tracking-wide">
                 Licitação em Exibição:
               </label>
-              <select
-                value={licitacao?.id || ''}
-                onChange={e => onSelecionarLicitacao(Number(e.target.value))}
-                className="w-full bg-slate-50 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:border-[#0F2C59] dark:focus:border-blue-500 focus:outline-hidden rounded-md px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-white transition-colors cursor-pointer"
+
+              <button
+                type="button"
+                onClick={() => setMenuLicitacoesAberto(prev => !prev)}
+                aria-haspopup="listbox"
+                aria-expanded={menuLicitacoesAberto}
+                className={`w-full flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-900 border rounded-md px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                  menuLicitacoesAberto
+                    ? 'border-[#0F2C59] dark:border-blue-500 ring-2 ring-[#0F2C59]/10 dark:ring-blue-500/20 bg-white dark:bg-slate-900'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
               >
-                {licitacoes.map(lic => {
-                  const countItens = itens.filter(i => Number(i.licitacao_id) === Number(lic.id)).length;
-                  return (
-                    <option key={lic.id} value={lic.id}>
-                      #{lic.id} — {lic.processo_pregao} | {lic.orgao} ({lic.modalidade}) • [{countItens} produto(s)] • Resp: {lic.responsavel || 'Gustavo'}
-                    </option>
-                  );
-                })}
-              </select>
+                {licitacao ? (
+                  <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+                    <span className="text-[11px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded bg-[#0F2C59] dark:bg-blue-600 text-white shrink-0">
+                      #{licitacao.id}
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {licitacao.processo_pregao}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {licitacao.orgao}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+                    Selecione uma licitação...
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-150 ${
+                    menuLicitacoesAberto ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {menuLicitacoesAberto && (
+                <div
+                  role="listbox"
+                  className="absolute left-0 right-0 mt-1.5 z-40 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden"
+                >
+                  {licitacoes.length > 5 && (
+                    <div className="p-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={buscaLicitacao}
+                          onChange={e => setBuscaLicitacao(e.target.value)}
+                          placeholder="Buscar por ID, processo, órgão ou responsável..."
+                          className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F2C59] dark:focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {licitacoesFiltradas.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Nenhuma licitação encontrada para "{buscaLicitacao}".
+                      </div>
+                    ) : (
+                      licitacoesFiltradas.map(lic => {
+                        const countItens = itens.filter(i => Number(i.licitacao_id) === Number(lic.id)).length;
+                        const selecionada = Number(lic.id) === Number(licitacao?.id);
+                        return (
+                          <button
+                            key={lic.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selecionada}
+                            onClick={() => {
+                              onSelecionarLicitacao(lic.id);
+                              setMenuLicitacoesAberto(false);
+                              setBuscaLicitacao('');
+                            }}
+                            className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                              selecionada
+                                ? 'bg-[#0F2C59]/8 dark:bg-blue-600/20'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                                    selecionada
+                                      ? 'bg-[#0F2C59] dark:bg-blue-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  #{lic.id}
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 dark:text-white shrink-0">
+                                  {lic.processo_pregao}
+                                </span>
+                                <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {lic.orgao}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap pl-0.5">
+                                <span>{lic.modalidade}</span>
+                                <span className="text-slate-300 dark:text-slate-600">•</span>
+                                <span className="font-mono tabular-nums">{countItens} produto(s)</span>
+                                <span className="text-slate-300 dark:text-slate-600">•</span>
+                                <span className="truncate">Resp: {lic.responsavel || 'Gustavo'}</span>
+                              </div>
+                            </div>
+
+                            {selecionada && (
+                              <Check className="w-4 h-4 text-[#0F2C59] dark:text-blue-400 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Detalhes Rápidos da Licitação Selecionada */}
@@ -229,26 +367,6 @@ export const VisualizarPdfTab: React.FC<VisualizarPdfTabProps> = ({
                     👤 {licitacao.responsavel || 'Gustavo'}
                   </span>
                 </div>
-              </div>
-            )}
-
-            {/* Alternância rápida entre processos salvos */}
-            {licitacoes.length > 1 && (
-              <div className="pt-1 flex items-center gap-1.5 overflow-x-auto text-[11px]">
-                <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">Trocar rápido:</span>
-                {licitacoes.map(lic => (
-                  <button
-                    key={lic.id}
-                    onClick={() => onSelecionarLicitacao(lic.id)}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      Number(lic.id) === Number(licitacao?.id)
-                        ? 'bg-[#0F2C59] dark:bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    #{lic.id} {lic.processo_pregao}
-                  </button>
-                ))}
               </div>
             )}
           </div>

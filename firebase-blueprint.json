@@ -182,6 +182,89 @@
         "data": { "type": "string", "maxLength": 100 }
       },
       "required": ["inicializado"]
+    },
+    "TrelloQuadro": {
+      "title": "TrelloQuadro",
+      "description": "Coluna/quadro estilo Trello vinculada a uma pessoa cadastrada",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "responsavel": { "type": "string", "maxLength": 200 },
+        "responsavelKey": { "type": "string", "maxLength": 200 },
+        "titulo": { "type": "string", "maxLength": 300 },
+        "ordem": { "type": "number" },
+        "cor": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["id", "responsavel", "responsavelKey", "titulo", "ordem"]
+    },
+    "TrelloCartao": {
+      "title": "TrelloCartao",
+      "description": "Cartão de tarefa estilo Trello com cor, etiquetas e metadados de anexos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "quadroId": { "type": "string", "maxLength": 128 },
+        "responsavel": { "type": "string", "maxLength": 200 },
+        "responsavelKey": { "type": "string", "maxLength": 200 },
+        "titulo": { "type": "string", "maxLength": 500 },
+        "descricao": { "type": "string", "maxLength": 10000 },
+        "cor": { "type": "string", "maxLength": 40 },
+        "etiquetasJson": { "type": "string", "maxLength": 5000 },
+        "anexosMetaJson": { "type": "string", "maxLength": 10000 },
+        "dataLimite": { "type": "string", "maxLength": 50 },
+        "ordem": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["id", "quadroId", "responsavel", "responsavelKey", "titulo", "ordem"]
+    },
+    "TrelloAnexo": {
+      "title": "TrelloAnexo",
+      "description": "Documento anexado a um cartão Trello armazenado sob demanda",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "cartaoId": { "type": "string", "maxLength": 128 },
+        "nome": { "type": "string", "maxLength": 300 },
+        "tipo": { "type": "string", "maxLength": 200 },
+        "tamanho": { "type": "number" },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "criadoEm": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["id", "cartaoId", "nome", "tipo", "tamanho", "dataUrl", "criadoEm"]
+    },
+    "TrelloPessoas": {
+      "title": "TrelloPessoas",
+      "description": "Lista independente de pessoas dos quadros Trello e suas cores",
+      "type": "object",
+      "properties": {
+        "nomes": {
+          "type": "string",
+          "maxLength": 5000,
+          "description": "Nomes das pessoas do Trello em JSON string"
+        },
+        "cores": {
+          "type": "string",
+          "maxLength": 5000,
+          "description": "Mapa de cores das pessoas do Trello em JSON string"
+        },
+        "updatedAt": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["nomes"]
+    },
+    "TrelloSeguranca": {
+      "title": "TrelloSeguranca",
+      "description": "Hash SHA-256 da senha de acesso exclusivo aos Quadros Trello",
+      "type": "object",
+      "properties": {
+        "senhaHash": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Hash SHA-256 da senha do Trello"
+        },
+        "atualizadoEm": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["senhaHash"]
     }
   },
   "firestore": {
@@ -216,6 +299,26 @@
     "/configuracoes/inicializacao": {
       "schema": "InicializacaoConfig",
       "description": "Sinalização de banco inicializado"
+    },
+    "/trello_quadros/{quadroId}": {
+      "schema": "TrelloQuadro",
+      "description": "Quadros/colunas estilo Trello organizados por pessoa cadastrada"
+    },
+    "/trello_cartoes/{cartaoId}": {
+      "schema": "TrelloCartao",
+      "description": "Cartões estilo Trello com título, descrição, cor, etiquetas e metadados de anexos"
+    },
+    "/trello_anexos/{anexoId}": {
+      "schema": "TrelloAnexo",
+      "description": "Arquivos anexados aos cartões Trello carregados sob demanda"
+    },
+    "/configuracoes/trello_pessoas": {
+      "schema": "TrelloPessoas",
+      "description": "Lista independente de pessoas exibidas nos quadros Trello"
+    },
+    "/configuracoes/trello_seguranca": {
+      "schema": "TrelloSeguranca",
+      "description": "Senha de acesso aos Quadros Trello (armazenada apenas como hash)"
     }
   }
 }

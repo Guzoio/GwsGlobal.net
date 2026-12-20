@@ -160,6 +160,69 @@ service cloud.firestore {
         );
     }
 
+    function isValidTrelloQuadro(data) {
+      return data.keys().hasAll(['id', 'responsavel', 'responsavelKey', 'titulo', 'ordem'])
+        && data.keys().hasOnly([
+          'id', 'responsavel', 'responsavelKey', 'titulo', 'ordem', 'cor', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.responsavel is string && data.responsavel.size() > 0 && data.responsavel.size() <= 200
+        && data.responsavelKey is string && data.responsavelKey.size() > 0 && data.responsavelKey.size() <= 200
+        && data.titulo is string && data.titulo.size() > 0 && data.titulo.size() <= 300
+        && data.ordem is number
+        && (!('cor' in data) || (data.cor is string && data.cor.size() <= 40))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 100));
+    }
+
+    function isValidTrelloCartao(data) {
+      return data.keys().hasAll(['id', 'quadroId', 'responsavel', 'responsavelKey', 'titulo', 'ordem'])
+        && data.keys().hasOnly([
+          'id', 'quadroId', 'responsavel', 'responsavelKey', 'titulo', 'descricao',
+          'cor', 'etiquetasJson', 'anexosMetaJson', 'dataLimite', 'ordem', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.quadroId is string && data.quadroId.size() > 0 && data.quadroId.size() <= 128
+        && data.responsavel is string && data.responsavel.size() > 0 && data.responsavel.size() <= 200
+        && data.responsavelKey is string && data.responsavelKey.size() > 0 && data.responsavelKey.size() <= 200
+        && data.titulo is string && data.titulo.size() > 0 && data.titulo.size() <= 500
+        && data.ordem is number
+        && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 10000))
+        && (!('cor' in data) || (data.cor is string && data.cor.size() <= 40))
+        && (!('etiquetasJson' in data) || (data.etiquetasJson is string && data.etiquetasJson.size() <= 5000))
+        && (!('anexosMetaJson' in data) || (data.anexosMetaJson is string && data.anexosMetaJson.size() <= 10000))
+        && (!('dataLimite' in data) || (data.dataLimite is string && data.dataLimite.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 100));
+    }
+
+    function isValidTrelloAnexo(data) {
+      return data.keys().hasAll(['id', 'cartaoId', 'nome', 'tipo', 'tamanho', 'dataUrl', 'criadoEm'])
+        && data.keys().hasOnly([
+          'id', 'cartaoId', 'nome', 'tipo', 'tamanho', 'dataUrl', 'criadoEm'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.cartaoId is string && data.cartaoId.size() > 0 && data.cartaoId.size() <= 128
+        && data.nome is string && data.nome.size() > 0 && data.nome.size() <= 300
+        && data.tipo is string && data.tipo.size() <= 200
+        && data.tamanho is number && data.tamanho >= 0 && data.tamanho <= 600000
+        && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 750000
+        && data.criadoEm is string && data.criadoEm.size() <= 100;
+    }
+
+    function isValidTrelloPessoas(data) {
+      return data.keys().hasAll(['nomes'])
+        && data.keys().hasOnly(['nomes', 'cores', 'updatedAt'])
+        && data.nomes is string && data.nomes.size() <= 5000
+        && (!('cores' in data) || (data.cores is string && data.cores.size() <= 5000))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 100));
+    }
+
+    function isValidTrelloSeguranca(data) {
+      return data.keys().hasAll(['senhaHash'])
+        && data.keys().hasOnly(['senhaHash', 'atualizadoEm'])
+        && data.senhaHash is string && data.senhaHash.size() > 0 && data.senhaHash.size() <= 150
+        && (!('atualizadoEm' in data) || (data.atualizadoEm is string && data.atualizadoEm.size() <= 100));
+    }
+
     // Licitações Collection - Sincronização direta em tempo real no Firestore
     match /licitacoes/{licitacaoId} {
       allow list: if true;
@@ -210,6 +273,40 @@ service cloud.firestore {
     match /configuracoes/inicializacao {
       allow read: if true;
       allow create, update: if incoming().keys().hasAll(['inicializado']) && incoming().inicializado is bool;
+      allow delete: if false;
+    }
+
+    // Quadros Trello (Colunas por pessoa cadastrada)
+    match /trello_quadros/{quadroId} {
+      allow list: if true;
+      allow get, delete: if isValidId(quadroId);
+      allow create, update: if isValidId(quadroId) && isValidTrelloQuadro(incoming());
+    }
+
+    // Cartões Trello
+    match /trello_cartoes/{cartaoId} {
+      allow list: if true;
+      allow get, delete: if isValidId(cartaoId);
+      allow create, update: if isValidId(cartaoId) && isValidTrelloCartao(incoming());
+    }
+
+    // Anexos de Cartões Trello (carregados sob demanda)
+    match /trello_anexos/{anexoId} {
+      allow get, delete: if isValidId(anexoId);
+      allow create, update: if isValidId(anexoId) && isValidTrelloAnexo(incoming());
+    }
+
+    // Lista independente de pessoas dos Quadros Trello
+    match /configuracoes/trello_pessoas {
+      allow read: if true;
+      allow create, update: if isValidTrelloPessoas(incoming());
+      allow delete: if false;
+    }
+
+    // Senha de acesso exclusivo aos Quadros Trello (armazenada somente em hash SHA-256)
+    match /configuracoes/trello_seguranca {
+      allow read: if true;
+      allow create, update: if isValidTrelloSeguranca(incoming());
       allow delete: if false;
     }
 

@@ -26,6 +26,7 @@ import {
   EyeOff,
   AlertCircle,
   Landmark,
+  Kanban,
 } from 'lucide-react';
 import { TipoNovaDeclaracao } from '../utils/novasDeclaracoesPdf';
 import { PixelWorldTheater } from './PixelWorldTheater';
@@ -272,14 +273,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               })}
             </nav>
 
-            {/* Grupo Separado: Contatos */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+            {/* Divisor Suave */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="px-1">
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Contatos
+                  Ferramentas & Acesso
                 </span>
               </div>
 
+              {/* Botão Contatos */}
               <button
                 type="button"
                 onClick={() => {
@@ -330,15 +332,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 )}
               </button>
-            </div>
-
-            {/* Divisor Suave */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="px-1">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Ferramentas & Acesso
-                </span>
-              </div>
 
               {/* Botão Análise (Mapa do Brasil, Lucros e Estatísticas) */}
               <button
@@ -415,6 +408,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }`}
                     >
                       Nota de pagamento
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              {/* Botão Quadros Trello (Quadros individuais por pessoa cadastrada) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAbaAtiva('trello');
+                  onFecharMobile();
+                }}
+                className={`relative w-full group flex items-center justify-between p-2.5 rounded-md transition-colors duration-150 cursor-pointer text-left border ${
+                  abaAtiva === 'trello'
+                    ? 'bg-[#0F2C59] dark:bg-blue-600 text-white border-[#0F2C59] dark:border-blue-600 font-medium'
+                    : 'bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`p-2 rounded-md transition-colors shrink-0 ${
+                      abaAtiva === 'trello'
+                        ? 'bg-white/15 text-white'
+                        : 'bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-900/60 text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    <Kanban className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate leading-tight flex items-center gap-1.5">
+                      <span>Quadros Trello</span>
+                    </div>
+                    <div
+                      className={`text-[10px] truncate mt-0.5 leading-none ${
+                        abaAtiva === 'trello'
+                          ? 'text-blue-100'
+                          : 'text-slate-500 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                      }`}
+                    >
+                      Quadros e tarefas por pessoa
                     </div>
                   </div>
                 </div>

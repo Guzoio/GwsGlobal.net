@@ -27,6 +27,7 @@ import { ContatosTab } from './components/ContatosTab';
 import { AnaliseTab } from './components/AnaliseTab';
 import { CobrancasTab } from './components/CobrancasTab';
 import { CapagTab } from './components/CapagTab';
+import { TrelloTab } from './components/TrelloTab';
 import { CapagDetalhesCard } from './components/CapagDetalhesCard';
 import {
   Licitacao,
@@ -1906,6 +1907,14 @@ export default function App() {
             cobrancas={cobrancas}
             itens={itens}
             contatos={contatos}
+          />
+        )}
+
+        {abaAtiva === 'trello' && (
+          <TrelloTab
+            responsaveis={responsaveis}
+            coresResponsaveis={coresResponsaveis}
+            onNotificar={mostrarToast}
           />
         )}
 
