@@ -369,6 +369,91 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
   // Modal para análise de Lucro Líquido & Margem (%) de um item da proposta
   const [itemParaCalculoLucro, setItemParaCalculoLucro] = useState<ItemLicitacao | null>(null);
 
+  // Menu de contexto (botão direito) na tabela de pré-visualização
+  const [menuContextoItem, setMenuContextoItem] = useState<{
+    item: ItemLicitacao;
+    x: number;
+    y: number;
+  } | null>(null);
+  const menuContextoRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuContextoItem) return;
+
+    const handleFecharFora = (event: MouseEvent) => {
+      if (menuContextoRef.current && !menuContextoRef.current.contains(event.target as Node)) {
+        setMenuContextoItem(null);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuContextoItem(null);
+      }
+    };
+    const handleScrollOuResize = () => setMenuContextoItem(null);
+
+    document.addEventListener('mousedown', handleFecharFora);
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScrollOuResize, true);
+    window.addEventListener('resize', handleScrollOuResize);
+    return () => {
+      document.removeEventListener('mousedown', handleFecharFora);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScrollOuResize, true);
+      window.removeEventListener('resize', handleScrollOuResize);
+    };
+  }, [menuContextoItem]);
+
+  useEffect(() => {
+    if (!menuContextoItem || !menuContextoRef.current) return;
+    const rect = menuContextoRef.current.getBoundingClientRect();
+    let nx = menuContextoItem.x;
+    let ny = menuContextoItem.y;
+    const margem = 10;
+    if (rect.right > window.innerWidth - margem) {
+      nx = Math.max(margem, window.innerWidth - rect.width - margem);
+    }
+    if (rect.bottom > window.innerHeight - margem) {
+      ny = Math.max(margem, window.innerHeight - rect.height - margem);
+    }
+    if (nx !== menuContextoItem.x || ny !== menuContextoItem.y) {
+      setMenuContextoItem(prev => (prev ? { ...prev, x: nx, y: ny } : null));
+    }
+  }, [menuContextoItem]);
+
+  const handleAbrirMenuContexto = (e: React.MouseEvent, item: ItemLicitacao) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const xInicial = Math.max(10, Math.min(e.clientX, window.innerWidth - 260));
+    const yInicial = Math.max(10, Math.min(e.clientY, window.innerHeight - 360));
+    setMenuContextoItem({ item, x: xInicial, y: yInicial });
+  };
+
+  const handleDuplicarItem = (item: ItemLicitacao) => {
+    const proximoNum = calcularProximoNumeroInteiro(itensAtuais);
+    const { id: _idDescartado, ...dadosSemId } = item;
+    const qtd = Number(item.quantidade) || 1;
+    const unit = Number(item.valor_unitario) || 0;
+
+    onAdicionarItem({
+      ...dadosSemId,
+      licitacao_id: licitacaoAtual ? licitacaoAtual.id : item.licitacao_id,
+      num_item: proximoNum,
+      valor_total: qtd * unit,
+      selecionado: true,
+    });
+
+    if (idItemEditando === null) {
+      setNumItem(proximoNum + 1);
+      setNumItemTexto(String(proximoNum + 1));
+    }
+
+    setNotificacao({
+      tipo: 'sucesso',
+      texto: `Item #${item.num_item} duplicado como Item #${proximoNum}!`,
+    });
+  };
+
   const handleSalvarLucroItem = (
     itemId: number,
     dados: {
@@ -1479,7 +1564,7 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
               Tabela de Pré-visualização da Proposta Comercial
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Marque ou desmarque os itens para definir exatamente o que sairá no PDF após o pregão.
+              Marque ou desmarque os itens para definir o que sairá no PDF. Clique com o botão direito em um item para opções rápidas e duplicar.
             </p>
           </div>
 
@@ -1579,8 +1664,12 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
                   return (
                     <tr
                       key={it.id}
+                      onContextMenu={(e) => handleAbrirMenuContexto(e, it)}
+                      title="Clique com o botão direito para opções rápidas (incluindo Duplicar)"
                       className={`transition-colors ${
-                        idItemEditando === it.id
+                        menuContextoItem?.item.id === it.id
+                          ? 'bg-blue-50/90 dark:bg-blue-950/50 ring-1 ring-inset ring-blue-300 dark:ring-blue-700'
+                          : idItemEditando === it.id
                           ? 'bg-amber-50 dark:bg-amber-950/40 font-medium'
                           : !estaMarcado
                           ? 'bg-slate-100/60 dark:bg-slate-950/40 opacity-60 text-slate-500 dark:text-slate-400'
@@ -2304,6 +2393,162 @@ export const MontarPropostaTab: React.FC<MontarPropostaTabProps> = ({
         onFechar={() => setItemParaCalculoLucro(null)}
         onSalvarLucro={handleSalvarLucroItem}
       />
+
+      {/* Menu de Contexto (Botão Direito) nos itens da Tabela de Pré-visualização */}
+      {menuContextoItem && (() => {
+        const it = menuContextoItem.item;
+        const estaMarcado = it.selecionado !== false;
+        const linksDoItem = extrairListaLinks(it.observacoes);
+        const temLances =
+          (it.lance_minimo !== undefined && it.lance_minimo > 0) ||
+          (it.lance_lote !== undefined && it.lance_lote > 0);
+
+        return (
+          <div
+            ref={menuContextoRef}
+            role="menu"
+            style={{ top: menuContextoItem.y, left: menuContextoItem.x }}
+            onContextMenu={(e) => e.preventDefault()}
+            className="fixed z-50 w-60 rounded-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden py-1.5"
+          >
+            {/* Cabeçalho do item selecionado */}
+            <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 mb-1">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded bg-[#0F2C59] dark:bg-blue-600 text-white shrink-0">
+                  #{it.num_item}
+                </span>
+                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {it.descricao_curta}
+                </span>
+              </div>
+            </div>
+
+            {/* Nova opção principal: Duplicar */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuContextoItem(null);
+                handleDuplicarItem(it);
+              }}
+              className="w-full px-3 py-2 text-left text-xs font-semibold text-[#0F2C59] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center gap-2.5 cursor-pointer transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <span>Duplicar item</span>
+            </button>
+
+            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+            {/* Opções já existentes na tabela */}
+            {onAtualizarItem && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuContextoItem(null);
+                  handleCarregarItemParaEdicao(it);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                <span>Editar dados completos</span>
+              </button>
+            )}
+
+            {onAtualizarItem && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuContextoItem(null);
+                  abrirModalEditarLances(it);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <Target className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>{temLances ? 'Editar lances' : 'Definir lances'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuContextoItem(null);
+                setItemParaCalculoLucro(it);
+              }}
+              className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+            >
+              <Percent className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>Análise de lucro líquido (%)</span>
+            </button>
+
+            {linksDoItem.length > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuContextoItem(null);
+                  setModalObservacaoItem(it);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <LinkIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>Ver links reservas ({linksDoItem.length})</span>
+              </button>
+            )}
+
+            {onAlternarSelecaoItem && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuContextoItem(null);
+                  onAlternarSelecaoItem(it.id);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                {estaMarcado ? (
+                  <Square className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                ) : (
+                  <CheckSquare className="w-3.5 h-3.5 text-[#0F2C59] dark:text-blue-400 shrink-0" />
+                )}
+                <span>{estaMarcado ? 'Desmarcar do PDF' : 'Marcar para o PDF'}</span>
+              </button>
+            )}
+
+            {it.caminho_imagem && onAtualizarItem && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuContextoItem(null);
+                  handleRemoverFotoItemDireto(it);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span>Remover foto do item</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuContextoItem(null);
+                setItemParaExcluir(it);
+              }}
+              className="w-full px-3 py-2 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center gap-2.5 cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Excluir item</span>
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 };
